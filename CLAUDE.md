@@ -34,6 +34,10 @@ Codex logs       ─▶ codex_watch.py ────┘                    └─
   (HTML strings applied with `morph.js`, which patches in place so scroll and
   focus survive; give list rows a `data-key`), `engine.js` (JungleEngine bridge), `actions.js` (handlers, put
   on `window` for inline `onclick`), `main.js` (`receive(msg)`, listeners, init).
+  `display.js` + `display-logic.js` (pure, tested) are the `/?display` page for
+  a screen left running in a room (docs/TERRARIUM.md). `aquarium-engine.js` is
+  a fish-tank renderer with the same API as `jungle-engine.js`; `S.theme` and
+  `worldEngine()` in `agents.js` pick one.
   `history.html/js` reads `/api/daily`, `/api/ledger`, `/api/timeline`.
   UI changes: run `docs/QA-jungle-ui.md`.
 

@@ -57,7 +57,11 @@ def launch_agent(name):
         "ThrottleInterval": 10,  # wait 10s between restarts if it keeps crashing
         "StandardOutPath": str(log_path(name)),
         "StandardErrorPath": str(log_path(name)),
-        "EnvironmentVariables": {"WEBGENTZ_PORT": PORT, "WEBGENTZ_PROXY_PORT": PROXY_PORT,
+        # Any other WEBGENTZ_* setting in the shell that runs `install` (such as
+        # WEBGENTZ_HOST and WEBGENTZ_VIEW_TOKEN for a display on another device)
+        # is kept too. Run install again after changing one.
+        "EnvironmentVariables": {**{k: v for k, v in os.environ.items() if k.startswith("WEBGENTZ_")},
+                                 "WEBGENTZ_PORT": PORT, "WEBGENTZ_PROXY_PORT": PROXY_PORT,
                                  "PYTHONUNBUFFERED": "1"},
     }
 

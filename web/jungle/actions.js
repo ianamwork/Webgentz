@@ -1,11 +1,11 @@
 // What the buttons do. The HTML from render.js calls these through inline
 // onclick="..." attributes, so the bottom of this file puts them on window.
-import { LAYER_LABEL } from './constants.js';
 import { el } from './format.js';
 import { S, closeHudPopups, upsert } from './state.js';
 import { agentAction, postApproval, postNote, postOpen } from './api.js';
 import { render, renderAgentSheet, renderBank, renderHUD, renderLayerLabels, renderSettingsPop, renderTheme } from './render.js';
-import { syncAgents, world } from './engine.js';
+import { applyTheme, syncAgents, world } from './engine.js';
+import { defaultLayerLabel } from './agents.js';
 import { setShown } from './motion.js';
 
 export function openAgentApp(id) {
@@ -94,7 +94,7 @@ export function saveLayerName(layer, value) {
   if (S.renamingLayer !== layer) return;
   S.renamingLayer = null;
   const name = (value || '').trim();
-  if (name && name !== LAYER_LABEL[layer]) {
+  if (name && name !== defaultLayerLabel(layer)) {
     S.layerNames[layer] = name;
   } else {
     delete S.layerNames[layer];
@@ -110,6 +110,13 @@ export function setDarkOverride(dark) { S.darkOverride = dark; renderSettingsPop
 export function setShowNames(v) {
   S.showNames = !!v;
   localStorage.setItem('webgentz.showNames', S.showNames);
+  renderSettingsPop();
+}
+
+// Swap the world between the jungle and the fish tank. Agents, names and
+// colours carry over; only the scenery and the animals change.
+export function setTheme(theme) {
+  applyTheme(theme, true);
   renderSettingsPop();
 }
 
@@ -160,5 +167,5 @@ Object.assign(window, {
   customizeAgent, dismissAgent, jumpTo, openAgentApp, openBank, openLedger,
   openQuests, postBoardNote, resolveAgent, saveLayerName, selectAgent,
   setChannel, setDarkOverride, setLedgerTab, setMeasure, setShowNames, setTimeOfDay,
-  setSoundOn, startRenameLayer, toggleCustomPanel, toggleFocusMode, toggleSect, toggleSettings,
+  setSoundOn, setTheme, startRenameLayer, toggleCustomPanel, toggleFocusMode, toggleSect, toggleSettings,
 });
