@@ -26,7 +26,7 @@ export const S = {
   animating: false,
   measure: 'cost',
   bankHistory: [],
-  sectOpen: {},
+  sectOpen: { helpers: true },
   customs: {},
   customPanel: null,
   showNames: localStorage.getItem('webgentz.showNames') !== 'false',

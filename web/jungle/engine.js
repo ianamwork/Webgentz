@@ -4,7 +4,8 @@
 // real-time clock.
 import { autoHour, clock, el } from './format.js';
 import { S, closeHudPopups } from './state.js';
-import { activeAgents, shortName, toEngineAgent, worldEngine } from './agents.js';
+import { activeAgents, helpersOf, shortName, toEngineAgent, worldEngine } from './agents.js';
+import { HELPERS_DRAWN } from './helpers.js';
 import { postOpen } from './api.js';
 import { setShown } from './motion.js';
 import { render, renderAgentSheet, renderBank, renderBankTip, renderBoardTip, renderHoverCard, renderQuestLog, renderSettingsPop, renderTheme } from './render.js';
@@ -125,8 +126,9 @@ export function startLabels() {
     const positions = world.positions();
     const agents = activeAgents();
     const seen = new Set();
+    const placed = [];   // chips already placed this tick, so later ones can step around them
 
-    for (const a of agents) {
+    for (const a of agents.slice().sort((p, q) => (p.started || 0) - (q.started || 0))) {
       seen.add(a.id);
       let chip = chips.get(a.id);
       if (!chip) {
@@ -137,20 +139,42 @@ export function startLabels() {
       }
       chip.hidden = !S.showNames;
 
+      const text = (a.project || shortName(a.name) || '').slice(0, 16);
+      // Helpers past the few drawn behind the agent show as "+N" here.
+      const more = Math.max(0, helpersOf(a.id).length - HELPERS_DRAWN);
+      const key = text + '|' + more;
+      if (chip.dataset.text !== key) {
+        chip.dataset.text = key;
+        chip.textContent = text;
+        if (more) {
+          const b = document.createElement('b');
+          b.className = 'chip-helpers';
+          b.textContent = '+' + more;
+          b.title = more + ' more helper' + (more === 1 ? '' : 's');
+          chip.appendChild(b);
+        }
+      }
+      chip.dataset.status = a.status || '';
+
       const pos = positions[a.id];
-      if (pos && canvas.offsetWidth) {
+      if (pos && canvas.offsetWidth && !chip.hidden) {
         const x = canvas.offsetLeft + pos.x * canvas.offsetWidth;
         const y = canvas.offsetTop + pos.y * canvas.offsetHeight;
         // Scale the offset with the canvas: 20 canvas-px covers the tallest sprite,
         // plus 5px breathing room, converted to CSS pixels.
         const scale = canvas.offsetHeight / 432;  // both worlds are 576×432
         const offset = Math.ceil(20 * scale) + 5;
-        chip.style.transform = 'translate(calc(' + x + 'px - 50%), calc(' + y + 'px - 100% - ' + offset + 'px))';
+        const w = chip.offsetWidth, h = chip.offsetHeight;
+        const box = { l: x - w / 2, r: x + w / 2, t: y - offset - h, b: y - offset };
+        // Agents standing close together: lift this chip above the ones in the way.
+        for (let n = 0; n < 6; n++) {
+          const hit = placed.find(o => box.l < o.r && box.r > o.l && box.t < o.b && box.b > o.t);
+          if (!hit) break;
+          box.b = hit.t - 2; box.t = box.b - h;
+        }
+        placed.push(box);
+        chip.style.transform = 'translate(' + box.l + 'px, ' + box.t + 'px)';
       }
-
-      const text = (a.project || shortName(a.name) || '').slice(0, 16);
-      if (chip.textContent !== text) chip.textContent = text;
-      chip.dataset.status = a.status || '';
     }
 
     for (const [id, chip] of chips) {

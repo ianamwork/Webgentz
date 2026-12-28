@@ -320,3 +320,71 @@ class ApprovalTextTests(unittest.TestCase):
         self.assertEqual(w.approval_text("s1", False), "Denied api-server: Run tests?")
         self.assertEqual(w.approval_text("ghost", True, "demo-ant"), "Approved demo-ant")
         self.assertEqual(w.approval_text("ghost", False), "Denied ghost")
+
+
+def cc(event_name, **extra):
+    """A raw Claude Code hook payload after the hook script's transform."""
+    from webgentz_hook import transform
+    return transform({"session_id": "s1", "hook_event_name": event_name, "cwd": "/code/webgentz", **extra})
+
+
+class HelperAgentTests(unittest.TestCase):
+    """Claude Code subagents ("helpers") get their own place, tied to their parent."""
+
+    def setUp(self):
+        self.world = World(layers=LayerConfig("/nonexistent"), pricing=Pricing("/nonexistent"))
+
+    def apply(self, raw):
+        return self.world.apply(normalize_event(raw, now=T0))[0]
+
+    def test_a_hook_inside_a_helper_becomes_the_helpers_event(self):
+        e = normalize_event(cc("PreToolUse", tool_name="Bash", agent_id="a1b2c3", agent_type="Explore",
+                                 transcript_path="/tmp/main.jsonl"))
+        self.assertEqual(e["session_id"], "a1b2c3")
+        self.assertEqual(e["parent_id"], "s1")
+        self.assertNotIn("transcript_path", e)   # tokens are counted with the main session
+
+    def test_subagent_start_and_stop(self):
+        self.assertEqual(normalize_event(cc("SubagentStart", agent_id="a1"))["event"], "start")
+        stop = normalize_event(cc("SubagentStop", agent_id="a1", last_assistant_message="found it"))
+        self.assertEqual((stop["event"], stop["answer"]), ("end", "found it"))
+        # Old senders that do not say which helper finished keep the old meaning.
+        self.assertEqual(normalize_event(cc("SubagentStop"))["event"], "helper_done")
+
+    def test_main_session_events_are_unchanged(self):
+        e = normalize_event(cc("PreToolUse", tool_name="Bash"))
+        self.assertEqual(e["session_id"], "s1")
+        self.assertNotIn("parent_id", e)
+
+    def test_helper_work_does_not_move_the_parent(self):
+        self.apply(cc("UserPromptSubmit", prompt="go"))
+        self.apply(cc("PreToolUse", tool_name="Agent"))
+        self.apply(cc("SubagentStart", agent_id="h1", agent_type="Explore"))
+        child = self.apply(cc("PreToolUse", tool_name="Grep", agent_id="h1", agent_type="Explore"))
+        parent = self.world.agents["s1"]
+        self.assertEqual(parent["location"], "barracks")
+        self.assertEqual(child["location"], "library")
+        self.assertEqual(child["parent_id"], "s1")
+        self.assertEqual(child["helper_type"], "Explore")
+        self.assertTrue(child["name"].startswith("Explore-"))
+
+    def test_helper_finishing_tells_the_parent(self):
+        self.apply(cc("UserPromptSubmit", prompt="go"))
+        self.apply(cc("SubagentStart", agent_id="h1", agent_type="Plan"))
+        child = self.apply(cc("SubagentStop", agent_id="h1", agent_type="Plan", last_assistant_message="plan ready"))
+        self.assertEqual(child["status"], "gone")
+        self.assertEqual(child["answer"], "plan ready")
+        self.assertIn("finished", self.world.agents["s1"]["recent"][-1]["text"])
+
+    def test_helpers_leave_with_their_parent(self):
+        self.apply(cc("UserPromptSubmit", prompt="go"))
+        self.apply(cc("PreToolUse", tool_name="Read", agent_id="h1"))
+        self.apply(cc("SessionEnd"))
+        self.assertEqual(self.world.agents["h1"]["status"], "gone")
+
+    def test_standard_events_can_name_a_parent(self):
+        e = normalize_event(standard("start", session="kid", parent_id="boss"))
+        self.assertEqual(e["parent_id"], "boss")
+        for bad in (["x"], "", "kid", True):
+            with self.assertRaises(EventError):
+                normalize_event(standard("start", session="kid", parent_id=bad))

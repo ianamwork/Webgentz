@@ -111,6 +111,13 @@ Clear test state first (DevTools console):
 - [ ] T6. Stop the server: the board footer says "Server offline, retrying". Start it again within two minutes: it says "Live" with no reload.
 - [ ] T7. `/?display&token=x` keeps `token=x` in the address bar (needed for an iPad Home Screen icon); the normal page still removes it.
 
+## S. Helpers (subagents)
+- [ ] S1. Send hook payloads for one session plus five `agent_id`s (or run a Claude Code task that starts subagents). The session gets three small copies of its animal walking behind it in the jungle, and three small fry in the fish tank, and its name tag shows "+2". The helpers never get a spot or a board card of their own.
+- [ ] S2. A helper with a `Notification` shows a full-size yellow "!" over the small copy; the display headline counts it in "N need you", and the agent's card says "· 1 needs you" in yellow.
+- [ ] S3. Two agents with helpers at the same spot stand far enough apart that their helpers do not mix, and their name tags stack instead of overlapping.
+- [ ] S4. The agent's details show a **Helpers** section (open by default) listing each helper's type, status and current tool.
+- [ ] S5. `SubagentStop` with the helper's `agent_id` removes that helper and adds "Helper … finished" to the agent's recent list. `SessionEnd` on the agent removes all its helpers.
+
 Not practical to check by hand: idle agents fall asleep after 15 minutes, and
 the clock moves forward once a minute in auto mode.
 
