@@ -5,10 +5,11 @@ import { el } from './format.js';
 import { S, upsert } from './state.js';
 import { fetchDaily, fetchNotes, openStream } from './api.js';
 import { render, renderBank, renderLedger, renderQuestLog, renderSettingsPop, scheduleRender } from './render.js';
-import { applyRealTime, mountEngine, syncAgents, world } from './engine.js';
+import { applyRealTime, applyTheme, syncAgents, world } from './engine.js';
 import { closeLedger, closeModals, closeSheet, toggleFocusMode } from './actions.js';
 import { activeAgents } from './agents.js';
 import { playDone, playNeedsYou } from './sounds.js';
+import { display, displayStreamState, renderBoard, startDisplay } from './display.js';
 
 // ===== Stream state + tab title + urgent veil =============================
 
@@ -63,6 +64,7 @@ function handleStreamState(state) {
     banner.hidden = false;
     banner.textContent = state === 'connecting' ? 'Reconnecting…' : 'Server offline — retrying…';
   }
+  displayStreamState(state);
   updateStatusLine();
 }
 
@@ -91,6 +93,7 @@ function receive(msg) {
   syncAgents();
   scheduleRender();
   updateStatusLine();
+  renderBoard();
 }
 
 function loadBoardNotes() {
@@ -166,6 +169,7 @@ document.addEventListener('pointerdown', function(e) {
 
 // ===== Keyboard shortcuts =================================================
 document.addEventListener('keydown', function(e) {
+  if (display.on) return;  // display.js handles its own keys
   // F = toggle theater / focus mode (not when typing in an input)
   if (e.key === 'f' || e.key === 'F') {
     if (!e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -202,7 +206,10 @@ document.addEventListener('click', function(e) {
 // ===== Init ===============================================================
 function init() {
   try { S.customs = JSON.parse(localStorage.getItem('wg-customs') || '{}'); } catch(e) {}
-  mountEngine();
+  // ?theme=aquarium or ?theme=jungle picks the world for this page only.
+  const urlTheme = new URLSearchParams(location.search).get('theme');
+  applyTheme(urlTheme || S.theme, false);
+  startDisplay();
   if (world) { if (S.auto) applyRealTime(false); else world.setHour(mq.matches ? 22 : 12); }
   connect();
   loadHistory();

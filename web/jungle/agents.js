@@ -1,5 +1,5 @@
 // Read-only views of agents: lists, labels, avatars and the engine's shape.
-import { LAYER_LABEL, PROVIDER_INFO, STATUS_ICON, STATUS_LABEL, STATUS_ORDER, TOOL_MAP } from './constants.js';
+import { LAYER_LABEL, PROVIDER_INFO, TANK_LAYER_LABEL, STATUS_ICON, STATUS_LABEL, STATUS_ORDER, TOOL_MAP } from './constants.js';
 import { esc, statusStyle } from './format.js';
 import { S } from './state.js';
 
@@ -29,8 +29,18 @@ export function displayName(name) {
   return esc(m[1]) + '<span class="name-suffix">-' + esc(m[2]) + '</span>';
 }
 
+// The renderer for the chosen world: JungleEngine or AquariumEngine. Both
+// have the same shape (mount, avatar, KINDS, W, H).
+export function worldEngine() {
+  return (S.theme === 'aquarium' && window.AquariumEngine) || window.JungleEngine || null;
+}
+
+export function defaultLayerLabel(layer) {
+  return (S.theme === 'aquarium' ? TANK_LAYER_LABEL : LAYER_LABEL)[layer] || layer;
+}
+
 export function layerDisplayName(layer) {
-  return S.layerNames[layer] || LAYER_LABEL[layer] || layer;
+  return S.layerNames[layer] || defaultLayerLabel(layer);
 }
 
 export function agentSummary(a) {
@@ -42,9 +52,10 @@ export function agentSummary(a) {
 
 export function av(a, size) {
   size = size || 28;
-  if (!window.JungleEngine) return '<span class="av" style="width:' + size + 'px;height:' + size + 'px"></span>';
+  const engine = worldEngine();
+  if (!engine) return '<span class="av" style="width:' + size + 'px;height:' + size + 'px"></span>';
   const custom = a && a.id && S.customs[a.id];
-  const url = JungleEngine.avatar(a.agent_type || 'backend', custom && custom.color);
+  const url = engine.avatar(a.agent_type || 'backend', custom && custom.color);
   return '<img class="av" src="' + url + '" width="' + size + '" height="' + size + '" alt="">';
 }
 
