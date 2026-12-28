@@ -1,12 +1,13 @@
-// The bridge to JungleEngine (web/jungle-engine.js): mounting it, feeding it
+// The bridge to the world renderer (web/jungle-engine.js or, for the fish
+// tank, web/aquarium-engine.js; see worldEngine()): mounting it, feeding it
 // agents, fitting the canvas to the window, the canvas cursor, and the
 // real-time clock.
 import { autoHour, clock, el } from './format.js';
 import { S, closeHudPopups } from './state.js';
-import { activeAgents, shortName, toEngineAgent } from './agents.js';
+import { activeAgents, shortName, toEngineAgent, worldEngine } from './agents.js';
 import { postOpen } from './api.js';
 import { setShown } from './motion.js';
-import { renderAgentSheet, renderBank, renderBankTip, renderBoardTip, renderHoverCard, renderQuestLog, renderSettingsPop, renderTheme } from './render.js';
+import { render, renderAgentSheet, renderBank, renderBankTip, renderBoardTip, renderHoverCard, renderQuestLog, renderSettingsPop, renderTheme } from './render.js';
 
 export let world = null;
 
@@ -33,9 +34,10 @@ export function syncAgents() {
 
 export function mountEngine() {
   const canvas = document.getElementById('world');
-  if (!canvas || !window.JungleEngine) return;
+  const Engine = worldEngine();
+  if (!canvas || !Engine) return;
   if (world) { world.destroy(); world = null; }
-  world = JungleEngine.mount(canvas, {
+  world = Engine.mount(canvas, {
     hour: S.auto ? autoHour() : S.hour,
     selectedId: function() { return S.selectedId; },
     onHover: function(agent, pos, place) {
@@ -92,6 +94,20 @@ export function mountEngine() {
   startLabels();
 }
 
+// Switch between the jungle and the fish tank: remount the renderer for the
+// chosen world and redraw everything that shows its animals or layer names.
+export function applyTheme(theme, save) {
+  theme = theme === 'aquarium' ? 'aquarium' : 'jungle';
+  if (save) { try { localStorage.setItem('webgentz.theme', theme); } catch (e) {} }
+  const stage = el('stage');
+  if (stage) stage.dataset.world = theme;
+  if (S.theme === theme && world) return;
+  S.theme = theme;
+  syncLast = 0;  // hand the new world its agents straight away
+  mountEngine();
+  render();
+}
+
 // ===== Persistent name labels over canvas =================================
 // HTML chips positioned absolutely over the canvas, updated at ~10fps so they
 // follow agents smoothly without blocking the 60fps canvas render loop.
@@ -127,7 +143,7 @@ export function startLabels() {
         const y = canvas.offsetTop + pos.y * canvas.offsetHeight;
         // Scale the offset with the canvas: 20 canvas-px covers the tallest sprite,
         // plus 5px breathing room, converted to CSS pixels.
-        const scale = canvas.offsetHeight / (window.JungleEngine ? window.JungleEngine.H : 432);
+        const scale = canvas.offsetHeight / 432;  // both worlds are 576×432
         const offset = Math.ceil(20 * scale) + 5;
         chip.style.transform = 'translate(calc(' + x + 'px - 50%), calc(' + y + 'px - 100% - ' + offset + 'px))';
       }
@@ -149,14 +165,28 @@ export function startLabels() {
 // whole number so every art pixel is the same size (crisp on retina too).
 // The space left over shows #world-fill: a tiny, blurred copy of the scene.
 // The stage gets --world-x/y/w/h so the layer labels can follow the art.
+// The display page keeps a strip on the right or bottom for its board; the
+// art fits in what is left (see setWorldInset). It also sets `fill`: a screen
+// across a room should show the tree as big as it fits, so whole-number
+// scaling is skipped when it would leave more than a tenth of the room empty.
+const inset = { right: 0, bottom: 0, fill: false };
+
+export function setWorldInset(right, bottom, fill) {
+  fill = !!fill;
+  if (inset.right === right && inset.bottom === bottom && inset.fill === fill) return;
+  inset.right = right; inset.bottom = bottom; inset.fill = fill;
+  layoutWorld();
+}
+
 export function layoutWorld() {
   const canvas = el('world'), stage = el('stage');
-  if (!canvas || !stage || !window.JungleEngine) return;
-  const W = JungleEngine.W, H = JungleEngine.H;
+  const Engine = worldEngine();
+  if (!canvas || !stage || !Engine) return;
+  const W = Engine.W, H = Engine.H;
   const dpr = window.devicePixelRatio || 1;
-  const sw = stage.clientWidth, sh = stage.clientHeight;
+  const sw = Math.max(1, stage.clientWidth - inset.right), sh = Math.max(1, stage.clientHeight - inset.bottom);
   let s = Math.min(sw * dpr / W, sh * dpr / H);   // device pixels per art pixel
-  if (s >= 2) s = Math.floor(s);
+  if (s >= 2 && !(inset.fill && Math.floor(s) / s < 0.9)) s = Math.floor(s);
   const w = W * s / dpr, h = H * s / dpr;
   // Snap the offset to whole device pixels so the grid does not straddle them.
   const x = Math.round((sw - w) / 2 * dpr) / dpr, y = Math.round((sh - h) / 2 * dpr) / dpr;
@@ -165,7 +195,8 @@ export function layoutWorld() {
   stage.style.setProperty('--world-y', y + 'px');
   stage.style.setProperty('--world-w', w + 'px');
   stage.style.setProperty('--world-h', h + 'px');
-  stage.classList.toggle('world-banded', w < sw - 1 || h < sh - 1);
+  stage.style.setProperty('--chip-font', Math.max(10, Math.round(h / 48)) + 'px');
+  stage.classList.toggle('world-banded', w < stage.clientWidth - 1 || h < stage.clientHeight - 1);
 }
 
 (function watchSize() {
@@ -228,8 +259,8 @@ let _cx = -1, _cy = -1;
     const pos = world.positions()[S.hover.id];
     if (!pos) { S.hover = null; S.hoverPos = null; renderHoverCard(); }
     else {
-      const dx = (pos.x - _cx) * JungleEngine.W;
-      const dy = (pos.y - _cy) * JungleEngine.H;
+      const dx = (pos.x - _cx) * 576;
+      const dy = (pos.y - _cy) * 432;
       if (Math.hypot(dx, dy) > 22) { S.hover = null; S.hoverPos = null; renderHoverCard(); }
     }
   }
