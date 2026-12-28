@@ -19,7 +19,7 @@ from pathlib import Path
 
 EVENTS_WITH_TOOLS = ["PreToolUse", "PostToolUse"]
 EVENTS_WITHOUT_TOOLS = [
-    "SessionStart", "UserPromptSubmit", "Notification", "Stop", "SubagentStop", "SessionEnd",
+    "SessionStart", "UserPromptSubmit", "Notification", "Stop", "SubagentStart", "SubagentStop", "SessionEnd",
 ]
 MARKER = "webgentz_hook.py"
 

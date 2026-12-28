@@ -9,7 +9,8 @@ import { STATUS_LABEL } from './constants.js';
 import { dur, el, esc, fmtUsd } from './format.js';
 import { S } from './state.js';
 import { morph } from './morph.js';
-import { activeAgents, av, shortName } from './agents.js';
+import { activeAgents, av, helpersOf, shortName } from './agents.js';
+import { helperSummary } from './helpers.js';
 import { applyTheme, setWorldInset } from './engine.js';
 import { boardAgents, boardCounts, boardLayout, inHourRange, parseDisplayOptions } from './display-logic.js';
 
@@ -97,6 +98,8 @@ export function renderBoard() {
   const agents = activeAgents();
   const list = boardAgents(agents);
   const c = boardCounts(agents);
+  // A helper waiting for a person (a permission prompt) holds up its parent too.
+  c.needs_you += agents.reduce(function(n, a) { return n + helpersOf(a.id).filter(function(h) { return h.status === 'needs_you'; }).length; }, 0);
   const now = new Date();
   const time = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const date = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
@@ -146,8 +149,16 @@ function card(a) {
         '<span class="db-status">' + esc(STATUS_LABEL[a.status] || a.status) + '</span>' +
         '<span class="db-doing">' + esc(doing) + '</span>' +
       '</div>' +
+      helperRow(helpersOf(a.id)) +
     '</div>' +
   '</li>';
+}
+
+// "3 helpers · 1 needs you": the agent's subagents, one line under its card.
+function helperRow(helpers) {
+  if (!helpers.length) return '';
+  const text = esc(helperSummary(helpers)).replace(/(\d+ needs? you)/, '<b>$1</b>');
+  return '<div class="db-row db-helpers" data-key="helpers">' + text + '</div>';
 }
 
 function ago(ts) {
