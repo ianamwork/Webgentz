@@ -48,6 +48,13 @@ MAX_EVENT_BYTES = 256 * 1024
 # Optional shared secret. When set, /event, /api/* and /stream need it, sent as
 # "Authorization: Bearer <token>" or "?token=<token>". Unset means no check.
 TOKEN = os.environ.get("WEBGENTZ_TOKEN") or None
+# Optional watch-only secret for a screen on the home network (an iPad or a
+# Raspberry Pi showing /?display). It can only read the live view below, never
+# post events, open, close or approve anything. Set on its own (no
+# WEBGENTZ_TOKEN), this Mac keeps full access with no token and every other
+# device must bring the view token and can only watch. See docs/TERRARIUM.md.
+VIEW_TOKEN = os.environ.get("WEBGENTZ_VIEW_TOKEN") or None
+VIEW_PATHS = frozenset(["/stream", "/api/state", "/api/daily", "/api/notes"])
 
 # Origins allowed to POST /event from a browser (the tracker userscript).
 # These are AI web tools whose pages run the tracker.user.js userscript.
@@ -649,16 +656,28 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _authorized(self):
-        """True when no WEBGENTZ_TOKEN is set, or the request carries it."""
+    def _from_this_machine(self):
+        host = self.client_address[0] if self.client_address else ""
+        return host in ("127.0.0.1", "::1") or host.startswith("::ffff:127.")
+
+    def _authorized(self, view_ok=False):
+        """True when no WEBGENTZ_TOKEN is set, or the request carries it. With
+        view_ok, the watch-only WEBGENTZ_VIEW_TOKEN is accepted too. With only
+        a view token set, other devices may watch with it and do nothing else."""
+        sent = self._sent_token()
         if not TOKEN:
+            if VIEW_TOKEN and not self._from_this_machine():
+                return bool(view_ok and hmac.compare_digest(sent.encode(), VIEW_TOKEN.encode()))
             return True
+        if hmac.compare_digest(sent.encode(), TOKEN.encode()):
+            return True
+        return bool(view_ok and VIEW_TOKEN and hmac.compare_digest(sent.encode(), VIEW_TOKEN.encode()))
+
+    def _sent_token(self):
         header = self.headers.get("Authorization", "")
         if header[:7].lower() == "bearer ":
-            sent = header[7:].strip()
-        else:
-            sent = (parse_qs(urlparse(self.path).query).get("token") or [""])[0]
-        return hmac.compare_digest(sent.encode(), TOKEN.encode())
+            return header[7:].strip()
+        return (parse_qs(urlparse(self.path).query).get("token") or [""])[0]
 
     def _unauthorized(self):
         return self._json(401, {"error": "missing or wrong token (set WEBGENTZ_TOKEN)"})
@@ -764,7 +783,8 @@ class Handler(BaseHTTPRequestHandler):
     def _get(self):
         url = urlparse(self.path)
         query = parse_qs(url.query)
-        if (url.path == "/stream" or url.path.startswith("/api/")) and not self._authorized():
+        if (url.path == "/stream" or url.path.startswith("/api/")) \
+                and not self._authorized(view_ok=url.path in VIEW_PATHS):
             return self._unauthorized()
         if url.path == "/api/state":
             return self._json(200, {"agents": world.snapshot(), "now": time.time()})
@@ -866,6 +886,14 @@ def main():
     server.daemon_threads = True
     threading.Thread(target=watch_for_quiet_agents, daemon=True).start()
     print(f"Webgentz jungle is open at http://{HOST}:{PORT}  (Ctrl+C to close)")
+    if HOST not in ("127.0.0.1", "localhost", "::1"):
+        if TOKEN or VIEW_TOKEN:
+            print("Other devices need a token. A display can use "
+                  f"http://<this computer's name>.local:{PORT}/?display&token=<view token>")
+        else:
+            print("Warning: other devices on your network can reach this server with no "
+                  "password, and could open or close apps here. Set WEBGENTZ_VIEW_TOKEN "
+                  "so they can only watch. See docs/TERRARIUM.md.")
     print(f"Saving history to {DB_PATH}")
     try:
         server.serve_forever()

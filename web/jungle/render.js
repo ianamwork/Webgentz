@@ -4,7 +4,7 @@
 // a data-key so they are matched by identity, not position.
 // All styling lives in style.css; only positions computed at runtime and
 // data-driven sizes (bar heights, colours) are set inline.
-import { BP, KIND_LABEL, LAYER_LABEL, PALETTE, SVG } from './constants.js';
+import { BP, KIND_LABEL, PALETTE, SVG, THEMES } from './constants.js';
 import { ago, clock, dur, el, esc, fmtTok, fmtUsd, tokTotal } from './format.js';
 import { S } from './state.js';
 import { morph } from './morph.js';
@@ -130,6 +130,9 @@ export function renderSettingsPop() {
     '<div class="pop-rule"></div>' +
     '<span class="lbl">Time of day</span>' +
     seg([['Day', 'setTimeOfDay(false)', !isNight], ['Night', 'setTimeOfDay(true)', isNight]]) +
+    '<div class="pop-rule"></div>' +
+    '<span class="lbl">World</span>' +
+    seg(Object.keys(THEMES).map(function(t) { return [THEMES[t], "setTheme('" + t + "')", S.theme === t]; })) +
     '<div class="pop-rule"></div>' +
     '<span class="lbl">Agent names</span>' +
     seg([['Show', 'setShowNames(true)', S.showNames], ['Hide', 'setShowNames(false)', !S.showNames]]) +
@@ -269,7 +272,7 @@ export function renderAgentSheet() {
     kv('Session', esc(a.id.slice(0, 12)), a.id) +
     (a.started ? kv('Started', ago(a.started)) : '') +
     (a.since ? kv('Since', ago(a.since)) : '') +
-    (a.layer ? kv('Layer', esc(LAYER_LABEL[a.layer] || a.layer)) : '') +
+    (a.layer ? kv('Layer', esc(layerDisplayName(a.layer))) : '') +
     (a.agent_type ? kv('Type', esc(KIND_LABEL[a.agent_type] || a.agent_type)) : '') +
     (tk.input ? kv('Input tokens', fmtTok(tk.input)) : '') +
     (tk.output ? kv('Output tokens', fmtTok(tk.output)) : '') +

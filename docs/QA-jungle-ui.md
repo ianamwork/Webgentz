@@ -102,6 +102,15 @@ Clear test state first (DevTools console):
 - [ ] J3. When an agent starts needing you (or finishes), its status tag and the "need you" badge give one soft ring, not a repeating blink.
 - [ ] J4. With the OS "Reduce motion" setting on (DevTools: Rendering → prefers-reduced-motion: reduce), nothing animates and panels close instantly.
 
+## T. Fish tank and the display page
+- [ ] T1. Gear → **World → Fish tank** swaps the tree for the tank: same agents, now sea creatures, with Surface / Reef / Sea floor labels. Hover, click, the chest (Bank) and the sign (Quest Board) behave like the hut and board. **Jungle** swaps back, and the choice survives a reload.
+- [ ] T2. `/?display&demo` shows no HUD, ledger or cards, and a board with the clock, a headline ("N working" or "N need you" in yellow) and one row per agent, most urgent first. Clicking an animal does nothing.
+- [ ] T3. At 1920×1080 and 1180×820 the board is on the right; at 820×1180 it is along the bottom in two columns. Agents that do not fit are hidden and counted ("+ N more on the tree"), never cut in half.
+- [ ] T4. Double-click (double-tap) switches jungle ↔ fish tank. Escape goes back to the normal page.
+- [ ] T5. `/?display&dim=0-23` darkens everything; it lifts while an agent needs you.
+- [ ] T6. Stop the server: the board footer says "Server offline, retrying". Start it again within two minutes: it says "Live" with no reload.
+- [ ] T7. `/?display&token=x` keeps `token=x` in the address bar (needed for an iPad Home Screen icon); the normal page still removes it.
+
 Not practical to check by hand: idle agents fall asleep after 15 minutes, and
 the clock moves forward once a minute in auto mode.
 

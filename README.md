@@ -76,6 +76,14 @@ Logs go to `~/Library/Logs/webgentz*.log`. macOS stops background programs from
 reading `~/Documents`, `~/Desktop` and `~/Downloads`, so keep the Webgentz folder
 somewhere else, like `~/code/Webgentz`.
 
+## A screen at home (the terrarium)
+
+Open <http://localhost:8765/?display> for a page made to be left running on a
+screen in a room: no buttons, big names, the most urgent agents first, and it
+keeps itself connected. Double-tap it to swap the jungle for a fish tank
+(`&theme=aquarium`). To put it on an iPad, a spare monitor or a Raspberry Pi in a
+glass jar, see [docs/TERRARIUM.md](docs/TERRARIUM.md).
+
 ## Choosing each agent's layer
 
 Copy `webgentz.example.json` to `webgentz.json` and list which project folders
@@ -236,6 +244,8 @@ browser history. If `WEBGENTZ_TOKEN` is not set, nothing changes.
 | `WEBGENTZ_DB`                  | `webgentz.db`           | where the history is saved             |
 | `WEBGENTZ_URL`                 | `http://127.0.0.1:8765` | where hooks and helpers send events    |
 | `WEBGENTZ_TOKEN`               | not set                 | shared secret the server requires and senders send |
+| `WEBGENTZ_HOST`                | `127.0.0.1`             | `0.0.0.0` lets other devices on your network connect |
+| `WEBGENTZ_VIEW_TOKEN`          | not set                 | watch-only secret for a display on another device ([docs/TERRARIUM.md](docs/TERRARIUM.md)) |
 | `WEBGENTZ_CONFIG`              | `webgentz.json`         | which projects live on which layer     |
 | `WEBGENTZ_PRICING`             | `pricing.json`          | dollar prices per model                |
 | `WEBGENTZ_BRANDS`              | `brands.json`           | which creature each AI brand becomes   |

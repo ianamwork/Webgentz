@@ -3,6 +3,11 @@
 // Brands come from the server (brands.json); see EVENTS.md.
 import { esc } from './format.js';
 import { av, activeAgents } from './agents.js';
+import { S } from './state.js';
+
+// In the fish tank each family swims as a different kind of sea creature
+// (see SEA in web/aquarium-engine.js).
+const TANK_FAMILY = { bugs: 'Reef fish', birds: 'Fancy fish', reptiles: 'Octopus & eels', frogs: 'Seahorses', mammals: 'Turtles' };
 
 // Group live agents by brand, biggest first. Agents from an older server
 // (no brand) are left out rather than shown as "Unknown".
@@ -11,7 +16,8 @@ export function brandGroups(agents) {
   for (const a of agents) {
     if (!a.brand) continue;
     let g = groups.get(a.brand);
-    if (!g) groups.set(a.brand, g = { brand: a.brand, label: a.brand_label || a.brand, family: a.family_label || '', agents: [], needYou: 0 });
+    if (!g) groups.set(a.brand, g = { brand: a.brand, label: a.brand_label || a.brand, agents: [], needYou: 0,
+      family: (S.theme === 'aquarium' && TANK_FAMILY[a.family]) || a.family_label || '' });
     g.agents.push(a);
     if (a.status === 'needs_you' || a.status === 'stuck') g.needYou++;
   }
