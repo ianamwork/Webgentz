@@ -28,6 +28,7 @@ ALIASES = {
     "Notification": "needs_you",
     "Stop": "done",
     "SubagentStop": "helper_done",
+    "SubagentStart": "start",
     "SessionEnd": "end",
 }
 
@@ -167,6 +168,17 @@ def normalize_event(raw, now=None):
     if not session or not isinstance(session, (str, int)):
         raise EventError("'session_id' is required: a string that is the same for every event from one agent run")
     name = raw.get("event") or raw.get("hook_event_name")
+    parent = raw.get("parent_id")
+    # Claude Code fires hooks inside a helper (subagent) with the main
+    # session's `session_id` plus the helper's own `agent_id`. Give the helper
+    # its own place in the jungle, tied to the session that started it.
+    # Helpers started by helpers share the same main session: Claude Code does
+    # not say which helper started them, so they all hang off the main one.
+    helper = raw.get("agent_id") if raw.get("hook_event_name") and raw.get("session_id") else None
+    if isinstance(helper, (str, int)) and helper and str(helper) != str(raw["session_id"]):
+        parent, session = raw["session_id"], helper
+        if name == "SubagentStop":
+            name = "end"   # the helper itself has finished and leaves
     if isinstance(name, str):  # a list or object here must get a 400, not a crash
         name = ALIASES.get(name, name)
     if name not in EVENT_NAMES:
@@ -181,6 +193,16 @@ def normalize_event(raw, now=None):
     for key in ("agent_type", "helper_type", "name", "cwd", "model", "transcript_path", "source"):
         if raw.get(key) is not None:
             event[key] = short_text(str(raw[key]), 300)
+    if parent is not None:
+        if not isinstance(parent, (str, int)) or isinstance(parent, bool) or not str(parent):
+            raise EventError("'parent_id' must be the session_id of the agent that started this one")
+        if str(parent) == event["session_id"]:
+            raise EventError("'parent_id' cannot be the agent's own session_id")
+        event["parent_id"] = short_text(str(parent), 300)
+        # A Claude Code helper's tokens are already counted with its main
+        # session (TranscriptReader adds the helper transcripts in), so it
+        # must not read them again.
+        event.pop("transcript_path", None)
     if raw.get("layer") is not None:
         if raw["layer"] not in LAYERS:
             raise EventError(f"'layer' must be one of: {', '.join(LAYERS)}")
@@ -418,9 +440,11 @@ class World:
         sid = event["session_id"]
         cwd = event.get("cwd") or ""
         project = os.path.basename(cwd.rstrip("/")) or event.get("agent_type") or "agent"
+        default_name = f"{event.get('helper_type') or 'helper'}-{sid[:4]}" if event.get("parent_id") else f"{project}-{sid[:4]}"
         return {
             "id": sid,
-            "name": event.get("name") or f"{project}-{sid[:4]}",
+            "parent_id": event.get("parent_id"),   # the agent that started this one, if any
+            "name": event.get("name") or default_name,
             "agent_type": event.get("agent_type") or "claude-code",
             "helper_type": event.get("helper_type"),
             "layer": event.get("layer") or self.layers.layer_for(cwd),
@@ -456,9 +480,12 @@ class World:
             name = event["event"]
             now = event["received"]
             agent["last_seen"] = now
-            for key in ("cwd", "agent_type", "helper_type", "layer", "name"):
+            for key in ("cwd", "agent_type", "helper_type", "layer", "name", "parent_id"):
                 if event.get(key):
                     agent[key] = event[key]
+            parent = self.agents.get(agent["parent_id"]) if agent["parent_id"] else None
+            if parent is not None and not event.get("layer"):
+                agent["layer"] = parent["layer"]   # helpers stay with the agent that started them
             if event.get("model"):
                 agent["model"] = event["model"]
             if event.get("open"):
@@ -468,6 +495,17 @@ class World:
             change = self._count(agent, event, name)
             if name == "done":
                 agent["answer"] = event.get("answer") or self.transcripts.last_answer(event.get("transcript_path"))
+            elif name == "end" and event.get("answer"):
+                agent["answer"] = event["answer"]
+            if name == "end":
+                if parent is not None and parent["status"] != "gone":
+                    parent["recent"].append({"time": now, "kind": "helper_done",
+                                             "text": f"Helper {agent['name']} finished"})
+                    del parent["recent"][:-RECENT_EVENTS]
+                # Helpers cannot outlive the session that started them.
+                for other in self.agents.values():
+                    if other["parent_id"] == sid and other["status"] != "gone":
+                        other.update(status="gone", location="gate", activity="left the jungle", detail="", tool_running=False)
 
             agent["recent"].append({"time": now, "kind": name, "text": line})
             del agent["recent"][:-RECENT_EVENTS]
