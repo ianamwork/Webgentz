@@ -5,6 +5,7 @@ import { el } from './format.js';
 import { S, upsert } from './state.js';
 import { fetchDaily, fetchNotes, openStream } from './api.js';
 import { render, renderBank, renderLedger, renderQuestLog, renderSettingsPop, scheduleRender } from './render.js';
+import { renderLegend } from './legend.js';
 import { applyRealTime, mountEngine, syncAgents, world } from './engine.js';
 import { closeLedger, closeModals, closeSheet, toggleFocusMode } from './actions.js';
 import { activeAgents } from './agents.js';
@@ -90,6 +91,7 @@ function receive(msg) {
 
   syncAgents();
   scheduleRender();
+  renderLegend();
   updateStatusLine();
 }
 
@@ -139,7 +141,7 @@ setInterval(function() {
       changed = true;
     }
   }
-  if (changed) { syncAgents(); scheduleRender(); }
+  if (changed) { syncAgents(); scheduleRender(); renderLegend(); }
 }, 30000);
 
 // ===== Close modals on backdrop ==========================================

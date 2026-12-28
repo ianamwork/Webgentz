@@ -145,11 +145,14 @@ export function renderHoverCard() {
   const a = S.hover;
   const pos = S.hoverPos;
   setShown(card, true);
-  card.className = 'bp';
+  // Near the top (canopy crown, under the HUD) the card goes below the
+  // creature instead of off screen.
+  const below = pos.y < 150;
+  card.className = below ? 'bp below' : 'bp';
   // Keep the card on screen near the left and right edges.
   const half = 130;
   card.style.left = Math.min(Math.max(pos.x, half + 8), window.innerWidth - half - 8) + 'px';
-  card.style.top = pos.y + 'px';
+  card.style.top = (below ? pos.y + 64 : pos.y) + 'px';
   const toks = tokTotal(a);
   morph(card,
     BP +
@@ -163,7 +166,7 @@ export function renderHoverCard() {
     '</div>' +
     (a.detail ? '<div class="hc-detail" data-key="detail">' + esc(a.detail) + '</div>' : '') +
     '<div class="hc-meta" data-key="meta">' +
-      providerBadge(a.agent_type) +
+      providerBadge(a) +
       (toks ? '<span>' + fmtTok(toks) + ' tokens</span>' : '') +
       (a.cost_usd ? '<span>' + fmtUsd(a.cost_usd) + '</span>' : '') +
       (a.started ? '<span>' + dur(a.started) + '</span>' : '') +
@@ -294,7 +297,7 @@ export function renderAgentSheet() {
         av(a, 48) +
         '<div class="sheet-id-text">' +
           '<div class="sheet-name">' + displayName(a.name) + '</div>' +
-          '<div class="sheet-sub">' + kindLayer(a) + providerBadge(a.agent_type) + '</div>' +
+          '<div class="sheet-sub">' + kindLayer(a) + providerBadge(a) + '</div>' +
           statusTag(a.status) +
         '</div>' +
       '</button>' +
@@ -398,7 +401,7 @@ export function renderLedger() {
               '<div class="roster-agent-cell">' +
                 av(a, 28) +
                 '<div class="roster-agent-info">' +
-                  '<div class="roster-agent-name"><span>' + displayName(a.name) + '</span>' + providerBadge(a.agent_type) + '</div>' +
+                  '<div class="roster-agent-name"><span>' + displayName(a.name) + '</span>' + providerBadge(a) + '</div>' +
                   '<div class="roster-agent-sub">' + esc(where) + (a.helper_type ? ' · helper: ' + esc(a.helper_type) : '') + '</div>' +
                 '</div>' +
               '</div>' +
@@ -459,7 +462,7 @@ export function renderQuestLog() {
       ? openLabel(a)
       : (a.activity || a.detail || agentSummary(a) || 'Standing by');
     return '<article class="board-update' + (a.status === 'needs_you' ? ' is-needs' : '') + '" data-key="' + id + '">' +
-      '<div class="board-update-hdr">' + av(a, 24) + '<b>' + displayName(a.name) + '</b>' + providerBadge(a.agent_type) + statusTag(a.status) + '</div>' +
+      '<div class="board-update-hdr">' + av(a, 24) + '<b>' + displayName(a.name) + '</b>' + providerBadge(a) + statusTag(a.status) + '</div>' +
       '<div class="board-update-text">' + esc(detail) + '</div>' +
       (a.status === 'needs_you'
         ? '<div class="btn-row" data-key="actions">' +

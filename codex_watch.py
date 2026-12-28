@@ -67,6 +67,15 @@ def tool_detail(payload):
     return None
 
 
+def item_text(item):
+    """The text of a Codex UserMessage or AgentMessage item."""
+    parts = item.get("content") if isinstance(item, dict) else None
+    if not isinstance(parts, list):
+        return ""
+    return "\n".join(p.get("text") or "" for p in parts
+                     if isinstance(p, dict) and str(p.get("type", "")).lower() == "text").strip()
+
+
 class Session:
     """Follows one rollout file."""
 
@@ -135,6 +144,15 @@ class Session:
                 self.last_message = payload.get("message") or self.last_message
             elif event == "user_message":
                 agent.prompt(payload.get("message") or "")
+            elif event == "item_completed":
+                # Newer Codex ("paginated" history) logs messages as completed
+                # items instead of user_message / agent_message.
+                item = payload.get("item") or {}
+                text = item_text(item)
+                if item.get("type") == "UserMessage":
+                    agent.prompt(text)
+                elif item.get("type") == "AgentMessage" and text:
+                    self.last_message = text
             elif event == "token_count":
                 info = payload.get("info") or {}
                 tokens = tokens_from_codex(info.get("total_token_usage"))

@@ -13,7 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from webgentz_core import (  # noqa: E402
-    EventError, LayerConfig, Pricing, TranscriptReader, World, normalize_event,
+    BrandConfig, EventError, LayerConfig, Pricing, TranscriptReader, World, normalize_event,
     SLEEP_AFTER_SECONDS, STUCK_AFTER_SECONDS,
 )
 
@@ -320,3 +320,96 @@ class ApprovalTextTests(unittest.TestCase):
         self.assertEqual(w.approval_text("s1", False), "Denied api-server: Run tests?")
         self.assertEqual(w.approval_text("ghost", True, "demo-ant"), "Approved demo-ant")
         self.assertEqual(w.approval_text("ghost", False), "Denied ghost")
+
+
+BRANDS_FILE = Path(__file__).resolve().parent.parent / "brands.json"
+
+
+class BrandCreatureTests(unittest.TestCase):
+    """Each AI brand is one family of animals; agents differ by species and colour."""
+
+    def setUp(self):
+        self.brands = BrandConfig(str(BRANDS_FILE))
+        self.world = World(layers=LayerConfig(data={}), pricing=Pricing(table={}), brands=self.brands)
+
+    def arrive(self, session, **extra):
+        agent, _ = self.world.apply(standard("start", session=session, **extra))
+        return agent
+
+    def test_the_shipped_brands_file_is_valid(self):
+        data = json.loads(BRANDS_FILE.read_text())
+        cleaned = BrandConfig(data=data).data
+        self.assertEqual(set(cleaned["brands"]), set(data["brands"]))
+        for key, fam in data["families"].items():
+            self.assertEqual(cleaned["families"][key]["species"], fam["species"], f"{key} names an animal the jungle cannot draw")
+
+    def test_brand_comes_from_agent_type(self):
+        self.assertEqual(self.arrive("a", agent_type="claude-code")["family"], "bugs")
+        self.assertEqual(self.arrive("b", agent_type="grok")["family"], "birds")
+        self.assertEqual(self.arrive("c", agent_type="codex")["brand"], "openai")
+        self.assertEqual(self.arrive("d", agent_type="gemini")["family"], "frogs")
+
+    def test_claude_code_is_an_ant_and_claude_chat_a_butterfly(self):
+        self.assertEqual(self.arrive("a", agent_type="claude-code")["species"], "ant")
+        self.assertEqual(self.arrive("b", agent_type="claude-chat")["species"], "butterfly")
+
+    def test_a_role_type_takes_its_brand_from_the_model(self):
+        agent = self.arrive("s", agent_type="gtm")
+        self.assertEqual(agent["brand"], "unknown")
+        self.assertEqual(agent["brand_label"], "Unknown")
+        self.assertEqual(agent["family"], "mammals")  # the fallback family
+        agent, _ = self.world.apply(standard("tool_end", session="s", model="grok-4-fast"))
+        self.assertEqual((agent["brand"], agent["family"]), ("grok", "birds"))
+        agent, _ = self.world.apply(standard("tool_end", session="s", model="gpt-5.2"))
+        self.assertEqual(agent["brand"], "openai")
+
+    def test_the_brand_field_wins(self):
+        agent = self.arrive("s", agent_type="python", brand="Gemini", model="claude-sonnet-5-5")
+        self.assertEqual((agent["brand"], agent["brand_label"]), ("gemini", "Gemini"))
+
+    def test_a_brand_with_no_settings_keeps_its_name_and_uses_the_fallback_family(self):
+        agent = self.arrive("s", agent_type="python", brand="DeepSeek")
+        self.assertEqual((agent["brand"], agent["brand_label"], agent["family"]), ("deepseek", "Deepseek", "mammals"))
+
+    def test_look_is_kept_for_the_agents_life(self):
+        first = self.arrive("s", agent_type="grok")
+        look = (first["species"], first["creature_color"])
+        for name in ("prompt", "tool_start", "done"):
+            agent, _ = self.world.apply(standard(name, session="s", tool="Read"))
+            self.assertEqual((agent["species"], agent["creature_color"]), look)
+
+    def test_agents_of_one_brand_do_not_look_the_same(self):
+        looks = {(a["species"], a["creature_color"])
+                 for a in (self.arrive(f"claude-{i}", agent_type="claude-code") for i in range(8))}
+        self.assertEqual(len(looks), 8)  # all ants, eight different colours
+
+    def test_the_same_session_gets_the_same_look_every_time(self):
+        other = World(layers=LayerConfig(data={}), pricing=Pricing(table={}), brands=self.brands)
+        a = self.arrive("same-id", agent_type="grok")
+        b, _ = other.apply(standard("start", session="same-id", agent_type="grok"))
+        self.assertEqual((a["species"], a["creature_color"]), (b["species"], b["creature_color"]))
+
+    def test_mistakes_in_the_file_are_skipped(self):
+        cfg = BrandConfig(data={
+            "fallback_family": "nope",
+            "families": {"bugs": {"species": ["ant", "dragon"]}, "bad": {"species": ["dragon"]}},
+            "brands": {"x": {"family": "bad", "agent_types": ["x"], "colors": ["red", "#123456"]}, "y": "oops"},
+        })
+        self.assertEqual(cfg.data["families"], {"bugs": {"label": "bugs", "species": ["ant"]}})
+        self.assertEqual(cfg.data["brands"]["x"]["family"], "bugs")
+        self.assertEqual(cfg.data["brands"]["x"]["colors"], ["#123456"])
+        self.assertNotIn("y", cfg.data["brands"])
+
+    def test_a_broken_file_falls_back_and_a_fixed_file_is_picked_up(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "brands.json")
+            with open(path, "w") as f:
+                f.write("{ not json")
+            cfg = BrandConfig(path)
+            self.assertEqual(cfg.brand_for("grok"), "unknown")
+            with open(path, "w") as f:
+                json.dump({"families": {"birds": {"species": ["owl"]}},
+                           "brands": {"grok": {"family": "birds", "agent_types": ["grok"]}}}, f)
+            os.utime(path, (T0, T0))
+            self.assertEqual(cfg.brand_for("grok"), "grok")
+            self.assertEqual(cfg.creature("grok", "grok", 7)["species"], "owl")

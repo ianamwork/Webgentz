@@ -4,6 +4,7 @@
 import { autoHour, clock, el } from './format.js';
 import { S, closeHudPopups } from './state.js';
 import { activeAgents, shortName, toEngineAgent } from './agents.js';
+import { fadeLegendOver } from './legend.js';
 import { postOpen } from './api.js';
 import { setShown } from './motion.js';
 import { renderAgentSheet, renderBank, renderBankTip, renderBoardTip, renderHoverCard, renderQuestLog, renderSettingsPop, renderTheme } from './render.js';
@@ -124,22 +125,30 @@ export function startLabels() {
       const pos = positions[a.id];
       if (pos && canvas.offsetWidth) {
         const x = canvas.offsetLeft + pos.x * canvas.offsetWidth;
-        const y = canvas.offsetTop + pos.y * canvas.offsetHeight;
-        // Scale the offset with the canvas: 20 canvas-px covers the tallest sprite,
-        // plus 5px breathing room, converted to CSS pixels.
+        // Sit just above the creature's status marker. Older engines only
+        // give the feet, so allow for the tallest sprite there.
         const scale = canvas.offsetHeight / (window.JungleEngine ? window.JungleEngine.H : 432);
-        const offset = Math.ceil(20 * scale) + 5;
-        chip.style.transform = 'translate(calc(' + x + 'px - 50%), calc(' + y + 'px - 100% - ' + offset + 'px))';
+        const y = pos.top != null ? canvas.offsetTop + pos.top * canvas.offsetHeight
+          : canvas.offsetTop + pos.y * canvas.offsetHeight - Math.ceil(20 * scale) - 5;
+        chip.style.transform = 'translate(calc(' + x + 'px - 50%), calc(' + y + 'px - 100%))';
       }
 
-      const text = (a.project || shortName(a.name) || '').slice(0, 16);
+      // The agent's own name (without its id suffix): the project folder is
+      // wrong for agents reported from somewhere else, like the API proxy.
+      const text = (shortName(a.name) || a.project || '').slice(0, 18);
       if (chip.textContent !== text) chip.textContent = text;
       chip.dataset.status = a.status || '';
+      // a dot in the creature's colour ties the label to its animal
+      const dot = (S.customs[a.id] && S.customs[a.id].color) || a.creature_color || '';
+      if (chip.dataset.dot !== dot) { chip.dataset.dot = dot; chip.style.setProperty('--dot', dot || 'transparent'); }
     }
 
     for (const [id, chip] of chips) {
       if (!seen.has(id)) { chip.remove(); chips.delete(id); }
     }
+    const cr = canvas.getBoundingClientRect();
+    fadeLegendOver(agents.map(a => positions[a.id]).filter(Boolean).map(p => ({
+      x: cr.left + p.x * cr.width, y: cr.top + p.y * cr.height })));
   }, 100);
 }
 
@@ -228,8 +237,12 @@ let _cx = -1, _cy = -1;
     const pos = world.positions()[S.hover.id];
     if (!pos) { S.hover = null; S.hoverPos = null; renderHoverCard(); }
     else {
+      // Distance from the cursor to the creature, measured to anywhere from its
+      // feet up to its marker, so tall creatures keep their card when you
+      // point at their head.
+      const top = pos.top != null ? pos.top : pos.y;
       const dx = (pos.x - _cx) * JungleEngine.W;
-      const dy = (pos.y - _cy) * JungleEngine.H;
+      const dy = (_cy < top ? top - _cy : _cy > pos.y ? _cy - pos.y : 0) * JungleEngine.H;
       if (Math.hypot(dx, dy) > 22) { S.hover = null; S.hoverPos = null; renderHoverCard(); }
     }
   }

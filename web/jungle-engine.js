@@ -14,8 +14,11 @@
     roots: { library: [500, GROUND_Y], workshop: [120, TUNNEL_FLOOR], barracks: [222, TUNNEL_FLOOR], campfire: [366, TUNNEL_FLOOR], forge: [420, TUNNEL_FLOOR], market: [60, GROUND_Y], houses: [60, TUNNEL_FLOOR], square: [330, TUNNEL_FLOOR] },
   };
   const SPD = { crawl: 48, climb: 34, fly: 130, hop: 70, leap: 120, swing: 100 };
-  const HGT = { ant: 15, snake: 10, frog: 10, hummingbird: 10, monkey: 19, toucan: 16, parrot: 18, owl: 15, chameleon: 14, beetle: 10 };
-  const MOVE = { ant: "crawl", snake: "crawl", frog: "hop", monkey: "swing", hummingbird: "fly", toucan: "fly", parrot: "fly", owl: "fly", chameleon: "crawl", beetle: "crawl" };
+  const HGT = { ant: 15, snake: 10, frog: 10, hummingbird: 10, monkey: 19, toucan: 16, parrot: 18, owl: 15, chameleon: 14, beetle: 10, ladybug: 11, butterfly: 16 };
+  const MOVE = { ant: "crawl", snake: "crawl", frog: "hop", monkey: "swing", hummingbird: "fly", toucan: "fly", parrot: "fly", owl: "fly", chameleon: "crawl", beetle: "crawl", ladybug: "crawl", butterfly: "fly" };
+  // Creatures are drawn this much bigger than the scenery's pixel grid so they
+  // read at a glance (1.5 keeps every sprite pixel a whole number of screen pixels).
+  const AS = 1.5;
 
   function rand(seed) { let h = (seed * 374761393) ^ 0x5bd1e995; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
   function px(c, x, y, w, h, color) { c.fillStyle = color; c.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); }
@@ -375,10 +378,10 @@
     },
     frog(c, color, step, override) { grid(c, GRIDS.frog, step, override); },
     monkey(c, color, step, override) { grid(c, GRIDS.monkey, step, override); },
-    toucan(c, color, step) {
+    toucan(c, color, step, override) {
       const flap = step % 2;
       px(c, -1, -2, 1, 2, "#e08a00"); px(c, 2, -2, 1, 2, "#e08a00"); px(c, -10, -8, 5, 3, "#18181e"); ball(c, -1, -7, 5, "#2a2a34", 0.9);
-      ball(c, 2, -10, 2.5, "#fff3c8"); ball(c, -3, flap ? -11 : -7, 3, "#3a3a46", 0.7); ball(c, 3, -13, 3, "#2a2a34");
+      ball(c, 2, -10, 2.5, override ? shade(override, 60) : "#fff3c8"); ball(c, -3, flap ? -11 : -7, 3, "#3a3a46", 0.7); ball(c, 3, -13, 3, "#2a2a34");
       px(c, 3, -15, 2, 2, "#7fd6ff"); px(c, 4, -15, 1, 1, "#111"); px(c, 6, -15, 8, 3, color); px(c, 7, -15, 5, 1, shade(color, 70)); px(c, 6, -13, 7, 1, shade(color, -60));
     },
     parrot(c, color, step, override) { grid(c, GRIDS.parrot, step, override); },
@@ -395,6 +398,31 @@
       ball(c, 6, -8, 3, color); px(c, 4, -11, 5, 4, color); px(c, 5, -11, 3, 1, hi);
       ball(c, 7, -10, 2, shade(color, 80)); px(c, 7, -11, 2, 2, "#f8f8d8"); px(c, 8, -11, 1, 1, "#111");
       if (anim) { px(c, 9, -8, 5, 1, "#f0b8d8"); px(c, 13, -9, 2, 1, "#e02060"); px(c, 13, -7, 2, 1, "#e02060"); }
+    },
+    ladybug(c, color, step) {
+      const legs = step % 2, dark = "#17161c", spot = "#1a1a20";
+      for (let i = 0; i < 3; i++) px(c, -5 + i * 4 + (legs ? 1 : 0), -2, 1, 2, dark);
+      ball(c, -1, -6, 6, color, 0.78);
+      px(c, -1, -10, 1, 8, shade(color, -90));
+      for (const [x, y] of [[-5, -8], [2, -8], [-4, -5], [1, -5], [-1, -10]]) px(c, x, y, 2, 2, spot);
+      ball(c, 6, -5, 2.5, dark); px(c, 6, -7, 2, 1, "#f2f2f2"); px(c, 7, -6, 1, 1, "#f2f2f2");
+      px(c, 8, -8, 1, 1, dark); px(c, 9, -9, 1, 1, dark); px(c, 7, -9, 1, 1, dark); px(c, 7, -10, 1, 1, dark);
+    },
+    butterfly(c, color, step) {
+      // seen from the front, so it looks the same facing either way
+      const dark = "#1d1a22", hi = shade(color, 70), lo = shade(color, -45), open = !(step % 2);
+      if (open) {
+        ball(c, -6, -13, 5, color, 0.85); ball(c, 6, -13, 5, color, 0.85);
+        ball(c, -4, -6, 3, lo, 0.9); ball(c, 4, -6, 3, lo, 0.9);
+        px(c, -8, -15, 3, 2, hi); px(c, 6, -15, 3, 2, hi); px(c, -7, -12, 2, 2, "#f4f0e6"); px(c, 6, -12, 2, 2, "#f4f0e6");
+        px(c, -10, -13, 1, 3, lo); px(c, 10, -13, 1, 3, lo);
+      } else {
+        ball(c, -3, -15, 3, color, 1.2); ball(c, 3, -15, 3, color, 1.2);
+        ball(c, -2, -8, 2, lo); ball(c, 2, -8, 2, lo);
+        px(c, -4, -17, 1, 3, hi); px(c, 4, -17, 1, 3, hi);
+      }
+      px(c, 0, -15, 1, 11, dark); ball(c, 0.5, -16, 1.5, dark);
+      px(c, -1, -18, 1, 1, dark); px(c, -2, -19, 1, 1, dark); px(c, 1, -18, 1, 1, dark); px(c, 2, -19, 1, 1, dark);
     },
     beetle(c, color, step) {
       const legs = step % 2;
@@ -556,22 +584,36 @@
     snake: { animal: "snake", color: "#7a9a4a", label: "Snake agent" },
   };
   const OUTLINE = "#10170f", SW = 40, SH = 34, FX = 20, FY = 30, sprites = new Map();
-  function sprite(type, step, colorOverride) {
-    const k = KINDS[type] || KINDS.frontend, color = colorOverride || k.color, key = `${type}|${step % 2}|${colorOverride || ''}`;
+  // What an agent looks like. The server picks a species and colour from its
+  // brand (brands.json); a colour chosen in the UI wins. Older servers send
+  // neither, so fall back to the animal for its agent_type.
+  function look(d) {
+    const k = KINDS[d.agent_type] || KINDS.frontend;
+    const animal = d.species && ANIMALS[d.species] ? d.species : k.animal;
+    const tint = d.color || d.creature_color || null;
+    return { animal, color: tint || k.color, override: tint };
+  }
+  function sprite(animal, color, override, step) {
+    const key = `${animal}|${step % 2}|${color}|${override ? 1 : 0}`;
     if (sprites.has(key)) return sprites.get(key);
     const make = () => { const c = document.createElement("canvas"); c.width = SW * RS; c.height = SH * RS; c.getContext("2d").setTransform(RS, 0, 0, RS, 0, 0); return c; };
-    const raw = make(), r = raw.getContext("2d"); r.translate(FX, FY); ANIMALS[k.animal](r, color, step % 2, colorOverride);
+    const raw = make(), r = raw.getContext("2d"); r.translate(FX, FY); ANIMALS[animal](r, color, step % 2, override);
     const sil = make(), sc = sil.getContext("2d"); sc.setTransform(1, 0, 0, 1, 0, 0); sc.drawImage(raw, 0, 0); sc.globalCompositeOperation = "source-in"; sc.fillStyle = OUTLINE; sc.fillRect(0, 0, SW * RS, SH * RS);
     const out = make(), o = out.getContext("2d"); o.setTransform(1, 0, 0, 1, 0, 0);
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) o.drawImage(sil, dx * RS, dy * RS);
     o.drawImage(raw, 0, 0); sprites.set(key, out); return out;
   }
   const avatarCache = {};
-  function avatar(type, colorOverride) {
-    const key = colorOverride ? type + '|' + colorOverride : type;
+  // avatar(agent) or avatar(agent_type or species name, colour)
+  function avatar(who, colorOverride) {
+    const d = typeof who === "object" && who ? who
+      : ANIMALS[who] ? { species: who, creature_color: colorOverride } : { agent_type: who, color: colorOverride };
+    const L = look(d), key = L.animal + "|" + L.color + "|" + (L.override ? 1 : 0);
     if (avatarCache[key]) return avatarCache[key];
-    const s = sprite(type, 0, colorOverride), c = document.createElement("canvas"); c.width = 48; c.height = 48;
-    const x = c.getContext("2d"); x.imageSmoothingEnabled = false; x.drawImage(s, 8 * RS, 8 * RS, 24 * RS, 24 * RS, 0, 0, 48, 48);
+    const s = sprite(L.animal, L.color, L.override, 0), c = document.createElement("canvas"); c.width = 48; c.height = 48;
+    // crop to the sprite's drawn area so small animals fill the avatar too
+    const H0 = HGT[L.animal] || 14, side = Math.max(18, Math.min(26, H0 + 8)), top = FY - Math.round((side + H0) / 2) - 1;
+    const x = c.getContext("2d"); x.imageSmoothingEnabled = false; x.drawImage(s, (FX - side / 2) * RS, top * RS, side * RS, side * RS, 0, 0, 48, 48);
     return (avatarCache[key] = c.toDataURL());
   }
 
@@ -661,14 +703,22 @@
     }
     const PARTS = [];
     let needN = 0, place = null;
-    const ANIM = type => (KINDS[type] || KINDS.frontend).animal;
+    const ANIM = d => look(d).animal;
     const keyOf = d => { const l = d.status === "sleeping" ? "houses" : d.location; return l === "townhall" ? "board" : d.layer + l; };
     function target(a) {
       const d = a.data, loc = d.status === "sleeping" ? "houses" : d.location, Z = ZONES[d.layer] || ZONES.understory;
       const base = loc === "townhall" ? [BOARD.x, BOARD.y] : Z[loc] || Z.square, key = keyOf(d);
       const crowd = [...agents.values()].filter(o => keyOf(o.data) === key).sort((p, q) => p.data.started - q.data.started);
-      const i = Math.max(0, crowd.indexOf(a)), dx = i === 0 ? 0 : (i % 2 ? -1 : 1) * Math.ceil(i / 2) * (loc === "townhall" ? 22 : 28);
-      return fixSpot(base[0] + dx, base[1]);
+      const i = Math.max(0, crowd.indexOf(a)); a.crowd = i;
+      // Spread a crowd out both ways, 36 apart (room for the 1.5x creatures),
+      // skipping spots that would land in the trunk or off the edge, where
+      // fixSpot() would push two agents onto the same place.
+      for (let k = 0, n = 0; k < 40; k++) {
+        const dx = k === 0 ? 0 : (k % 2 ? -1 : 1) * Math.ceil(k / 2) * 36, p = fixSpot(base[0] + dx, base[1]);
+        if (Math.abs(p.x - (base[0] + dx)) > 1) continue;
+        if (n++ === i) return p;
+      }
+      return fixSpot(base[0], base[1]);
     }
     function fixSpot(x, y) {
       x = Math.max(16, Math.min(W - 16, x));
@@ -678,7 +728,7 @@
     }
     function seg(x0, y0, x1, y1, lift, mode) { return { x0, y0, x1, y1, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 - lift, len: Math.hypot(x1 - x0, y1 - y0) + Math.abs(lift) * 0.9 + 1, u: 0, mode }; }
     function plan(a, to) {
-      const m = MOVE[ANIM(a.data.agent_type)], S = []; let x = a.x, y = a.y;
+      const m = MOVE[ANIM(a.data)], S = []; let x = a.x, y = a.y;
       if (m === "crawl") {
         // All walkable levels top-to-bottom. Transitions 0-2 (above ground) use trunk; 3-4 use shafts.
         const LV = [CROWN, BRC, BRU, GROUND_Y, TUNNEL_FLOOR];
@@ -754,7 +804,7 @@
       const h = need >= 4 ? 0 : need >= 2 ? 1 : 2; if (h !== band) scenery(h);
     }
     function drawAgent(a, now, t, dt) {
-      const d = a.data, st = d.status, an = ANIM(d.agent_type), moving = a.segs.length > 0, Hh = HGT[an] || 14;
+      const d = a.data, st = d.status, an = ANIM(d), moving = a.segs.length > 0, Hh = (HGT[an] || 14) * AS;
       let ox = 0, oy = 0, rot = 0, flip = 1, step = a.step, glow = 0;
       if (!moving) {
         step = st === "sleeping" ? 0 : Math.floor(a.t * 0.7) % 2;
@@ -800,16 +850,16 @@
         const gx = a.x + ox, gy = a.y + oy - Hh / 2, R = 16 + glow * 8, g = ctx.createRadialGradient(gx, gy, 0, gx, gy, R);
         g.addColorStop(0, "rgba(255,226,120," + 0.75 * glow + ")"); g.addColorStop(1, "rgba(255,226,120,0)"); ctx.fillStyle = g; ctx.fillRect(gx - R, gy - R, R * 2, R * 2);
       }
-      if (!a.air && !a.vert) { ctx.fillStyle = "rgba(0,0,0,0.28)"; ctx.beginPath(); ctx.ellipse(a.x + ox, a.y + 1, Math.max(4, 9 + oy * 0.25), 2.2, 0, 0, 6.28); ctx.fill(); }
-      const s = sprite(d.agent_type, step, d.color);
+      if (!a.air && !a.vert) { ctx.fillStyle = "rgba(0,0,0,0.28)"; ctx.beginPath(); ctx.ellipse(a.x + ox, a.y + 1, Math.max(5, 11 + oy * 0.25), 2.6, 0, 0, 6.28); ctx.fill(); }
+      const L = look(d), s = sprite(L.animal, L.color, L.override, step);
       ctx.save(); ctx.translate(Math.round(a.x + ox), Math.round(a.y + oy));
-      if (a.vert) { ctx.translate(0, -6); ctx.rotate(a.vert < 0 ? -Math.PI / 2 : Math.PI / 2); ctx.translate(0, 6); }
+      if (a.vert) { ctx.translate(0, -6 * AS); ctx.rotate(a.vert < 0 ? -Math.PI / 2 : Math.PI / 2); ctx.translate(0, 6 * AS); }
       else if (a.face < 0) ctx.scale(-1, 1);
       if (rot) { ctx.translate(0, -Hh / 2); ctx.rotate(rot); ctx.translate(0, Hh / 2); }
       if (flip !== 1) ctx.scale(flip, 1);
       if (st === "sleeping") ctx.globalAlpha = 0.75;
-      ctx.drawImage(s, -FX, -FY, SW, SH); ctx.restore();
-      if (d.id === hoverId || d.id === opts.selectedId?.()) brackets(ctx, a.x - 14, a.y + oy - Hh - 4, 28, Hh + 7, "#ffffff");
+      ctx.drawImage(s, -FX * AS, -FY * AS, SW * AS, SH * AS); ctx.restore();
+      if (d.id === hoverId || d.id === opts.selectedId?.()) brackets(ctx, a.x - 18, a.y + oy - Hh - 4, 36, Hh + 7, "#ffffff");
       if (!moving && !a.cele) marker(ctx, a, t, a.y + oy - Hh - 9);
       if (a.pop) {
         const p = (now - a.pop) / 1300;
@@ -874,8 +924,8 @@
     }
     function toWorld(e) { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H, r }; }
     function hit(p) {
-      let best = null, bd = 16;
-      for (const a of agents.values()) { const d = Math.hypot(a.x - p.x, a.y - (HGT[ANIM(a.data.agent_type)] || 14) / 2 - p.y); if (d < bd) { bd = d; best = a; } }
+      let best = null, bd = 20;
+      for (const a of agents.values()) { const d = Math.hypot(a.x - p.x, a.y - (HGT[ANIM(a.data)] || 14) * AS / 2 - p.y); if (d < bd) { bd = d; best = a; } }
       return best;
     }
     const inBank = p => Math.abs(p.x - BANK.x) < 20 && p.y > BANK.y - 34 && p.y < BANK.y + 2;
@@ -884,7 +934,7 @@
       const p = toWorld(e), a = hit(p); place = a ? null : inBank(p) ? "bank" : inBoard(p) ? "board" : null;
       canvas.style.cursor = a || place ? "pointer" : "default";
       hoverId = a ? a.data.id : null;
-      const Hh = a ? HGT[ANIM(a.data.agent_type)] || 14 : 0;
+      const Hh = a ? (HGT[ANIM(a.data)] || 14) * AS : 0;
       opts.onHover && opts.onHover(a ? a.data : null, a ? { x: a.x / W * p.r.width, y: (a.y - Hh - 4) / H * p.r.height } : null, place);
     }
     function onLeave() { hoverId = null; place = null; opts.onHover && opts.onHover(null, null, null); }
@@ -906,7 +956,8 @@
       animateTo(to, secs, from, linear) { const f = from ?? hour; let tt = to; while (tt < f) tt += 24; anim = { from: f, to: tt, start: performance.now(), dur: secs, linear: !!linear }; },
       getHour() { return hour; },
       running() { return !!raf; },
-      positions() { const o = {}; for (const a of agents.values()) o[a.data.id] = { x: a.x / W, y: a.y / H }; return o; },
+      // top: just above the agent's status marker, for name labels
+      positions() { const o = {}; for (const a of agents.values()) o[a.data.id] = { x: a.x / W, y: a.y / H, top: (a.y - (HGT[ANIM(a.data)] || 14) * AS - 17 - (a.crowd || 0) % 2 * 10) / H }; return o; },
       destroy() { alive = false; cancelAnimationFrame(raf); document.removeEventListener("visibilitychange", onVisibility); canvas.removeEventListener("mousemove", onMove); canvas.removeEventListener("mouseleave", onLeave); canvas.removeEventListener("click", onClick); },
     };
   }

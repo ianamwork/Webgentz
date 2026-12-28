@@ -5,7 +5,7 @@ then:
 
     from webgentz_client import Agent
 
-    agent = Agent("sales-bot", agent_type="gtm", layer="canopy")
+    agent = Agent("sales-bot", agent_type="gtm", layer="canopy", brand="claude")
     agent.start()
     agent.prompt("Draft follow-ups for 20 leads")
 
@@ -86,9 +86,16 @@ def _get_sender():
 
 
 def usage_from_response(response):
-    """Pull (model, usage) out of an Anthropic or OpenAI response object or dict."""
+    """Pull (model, usage) out of an Anthropic, OpenAI or Gemini response object or dict."""
     get = (lambda obj, key: obj.get(key)) if isinstance(response, dict) else (lambda obj, key: getattr(obj, key, None))
     model = get(response, "model")
+    meta = get(response, "usageMetadata")
+    if isinstance(meta, dict):  # Gemini's own API counts cached tokens inside promptTokenCount
+        cached = meta.get("cachedContentTokenCount") or 0
+        usage = {"input": (meta.get("promptTokenCount") or 0) - cached,
+                 "output": (meta.get("candidatesTokenCount") or 0) + (meta.get("thoughtsTokenCount") or 0),
+                 "cache_read": cached}
+        return model or get(response, "modelVersion"), {k: max(0, int(v)) for k, v in usage.items()}
     raw = get(response, "usage")
     if raw is None:
         return model, None
@@ -121,22 +128,31 @@ def usage_from_response(response):
 class Agent:
     """One agent run in the jungle."""
 
-    def __init__(self, name, agent_type="python", layer=None, session_id=None, url=None, cwd=None, link=None, token=None):
+    def __init__(self, name, agent_type="python", layer=None, session_id=None, url=None, cwd=None, link=None, token=None,
+                 brand=None):
         self.name = name
+        # the AI brand behind it ("claude", "grok", "openai", "gemini"…), which picks
+        # the animal family. Optional: the jungle also works it out from the model.
+        self.brand = brand
         self.agent_type = agent_type
         self.layer = layer
         self.session_id = session_id or f"{name}-{uuid.uuid4().hex[:8]}"
         self.url = (url or DEFAULT_URL).rstrip("/") + "/event"
         self.token = token or DEFAULT_TOKEN
-        self.cwd = cwd or os.getcwd()
+        # the project folder (picks the layer); "" means none, e.g. for the API proxy
+        self.cwd = os.getcwd() if cwd is None else cwd
         # a web page to open when you click this agent, e.g. where it posts its results
         self.link = link
 
     def _send(self, event, **fields):
         body = {"v": 1, "session_id": self.session_id, "event": event, "name": self.name,
-                "agent_type": self.agent_type, "cwd": self.cwd}
+                "agent_type": self.agent_type}
+        if self.cwd:
+            body["cwd"] = self.cwd
         if self.layer:
             body["layer"] = self.layer
+        if self.brand:
+            body["brand"] = self.brand
         body.update({k: v for k, v in fields.items() if v is not None})
         _get_sender().send(self.url, body, self.token)
 

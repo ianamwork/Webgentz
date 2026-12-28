@@ -80,6 +80,24 @@ class CodexTests(unittest.TestCase):
         self.assertEqual(agent["location"], "campfire")
         self.assertEqual(agent["answer"], "The endpoint is 4x faster now.")
 
+    def test_newer_codex_logs_messages_as_completed_items(self):
+        with open(self.path, "w") as f:
+            f.write(line("session_meta", {"id": "t-7", "cwd": "/Users/ian/code/site"}))
+            f.write(line("turn_context", {"model": "gpt-5.2-codex"}))
+            f.write(line("event_msg", {"type": "task_started", "turn_id": "1"}))
+            f.write(line("event_msg", {"type": "item_completed", "turn_id": "1", "item": {
+                "type": "UserMessage", "id": "u1", "content": [{"type": "text", "text": "fix the footer"}]}}))
+            f.write(line("response_item", {"type": "function_call", "name": "exec_command",
+                                           "arguments": json.dumps({"cmd": "npm test"})}))
+            f.write(line("event_msg", {"type": "item_completed", "turn_id": "1", "item": {
+                "type": "AgentMessage", "id": "a1", "content": [{"type": "Text", "text": "Footer fixed."}]}}))
+            f.write(line("event_msg", {"type": "task_complete", "turn_id": "1", "last_agent_message": None}))
+        codex_watch.Session(self.path).read_new_lines()
+        self.assertEqual([e["event"] for e in SENT], ["start", "prompt", "tool_start", "done"])
+        self.assertEqual(SENT[1]["prompt"], "fix the footer")
+        self.assertEqual(SENT[2]["detail"], "npm test")
+        self.assertEqual(SENT[3]["answer"], "Footer fixed.")
+
     def test_half_written_lines_wait(self):
         text = line("session_meta", {"id": "t-9", "cwd": "/x"})
         with open(self.path, "w") as f:

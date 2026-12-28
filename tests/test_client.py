@@ -32,6 +32,11 @@ class UsageTests(unittest.TestCase):
             "input_tokens": 50, "output_tokens": 7, "input_tokens_details": {"cached_tokens": 10}}})
         self.assertEqual(usage, {"input": 40, "output": 7, "cache_read": 10})
 
+    def test_gemini_response_dict(self):
+        model, usage = usage_from_response({"modelVersion": "gemini-3-flash", "usageMetadata": {
+            "promptTokenCount": 60, "candidatesTokenCount": 12, "cachedContentTokenCount": 40}})
+        self.assertEqual((model, usage), ("gemini-3-flash", {"input": 20, "output": 12, "cache_read": 40}))
+
     def test_no_usage(self):
         self.assertEqual(usage_from_response({"model": "m"}), ("m", None))
 
@@ -54,7 +59,7 @@ class AgentTests(unittest.TestCase):
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         try:
             url = f"http://127.0.0.1:{httpd.server_address[1]}"
-            with Agent("sales-bot", agent_type="gtm", layer="canopy", url=url) as agent:
+            with Agent("sales-bot", agent_type="gtm", layer="canopy", url=url, brand="claude") as agent:
                 agent.prompt("Draft follow-ups")
                 with agent.tool("search_crm", "last week's leads"):
                     pass
@@ -70,7 +75,7 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(kinds, ["start", "prompt", "tool_start", "tool_end", "tool_end", "needs_you", "done", "end"])
         for e in received:
             normalize_event(e)  # every event passes the server's checks
-            self.assertEqual((e["name"], e["agent_type"], e["layer"]), ("sales-bot", "gtm", "canopy"))
+            self.assertEqual((e["name"], e["agent_type"], e["layer"], e["brand"]), ("sales-bot", "gtm", "canopy", "claude"))
         self.assertEqual(received[4]["usage"], {"input": 9, "output": 3, "cache_read": 0, "cache_write": 0})
 
     def test_no_server_does_not_raise(self):
