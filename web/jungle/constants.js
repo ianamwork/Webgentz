@@ -27,6 +27,11 @@ export const KIND_LABEL = {
 };
 
 export const LAYER_LABEL = { canopy: 'Canopy', understory: 'Understory', roots: 'Roots' };
+// The same layers in the fish tank (web/aquarium-engine.js).
+export const TANK_LAYER_LABEL = { canopy: 'Surface', understory: 'Reef', roots: 'Sea floor' };
+
+// The worlds the page can draw: S.theme picks one.
+export const THEMES = { jungle: 'Jungle', aquarium: 'Fish tank' };
 
 // Provider identity: which AI platform is behind each agent_type
 export const PROVIDER_INFO = {

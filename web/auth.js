@@ -11,9 +11,14 @@
     if (params.has('token')) {
       token = params.get('token') || null;
       if (token) localStorage.setItem(KEY, token); else localStorage.removeItem(KEY);
-      params.delete('token');
-      var rest = params.toString();
-      history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
+      // The display page keeps its token in the address: an iPad's "Add to
+      // Home Screen" saves the address, and the Home Screen app does not share
+      // Safari's storage. Use a watch-only token there (docs/TERRARIUM.md).
+      if (!params.has('display') && !params.has('terrarium')) {
+        params.delete('token');
+        var rest = params.toString();
+        history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
+      }
     } else {
       token = localStorage.getItem(KEY);
     }

@@ -250,6 +250,84 @@ class TokenTests(unittest.TestCase):
         self.assertNotIn("client-no-token", [a["id"] for a in server.world.snapshot()])
 
 
+class ViewTokenTests(TokenTests):
+    """WEBGENTZ_VIEW_TOKEN lets a display read the live view and nothing else."""
+
+    VIEW = "look-only"
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.object(server, "VIEW_TOKEN", self.VIEW)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_view_token_can_read_the_live_view(self):
+        status, line = self.request(f"/stream?token={self.VIEW}", read_line=True)
+        self.assertEqual(status, 200)
+        self.assertTrue(line.startswith(b"data: "))
+        self.assertEqual(self.request("/api/state", token=self.VIEW), 200)
+        self.assertEqual(self.request("/api/daily?days=1", token=self.VIEW), 200)
+        self.assertEqual(self.request("/api/notes", token=self.VIEW), 200)
+
+    def test_view_token_cannot_change_anything(self):
+        self.assertEqual(self.request("/event", self.event("view-post"), token=self.VIEW), 401)
+        self.assertEqual(self.request("/api/note", {"text": "hi"}, token=self.VIEW), 401)
+        self.assertEqual(self.request("/api/open", {"id": "x"}, token=self.VIEW), 401)
+        self.assertEqual(self.request("/api/dismiss", {"id": "x"}, token=self.VIEW), 401)
+        self.assertNotIn("view-post", [a["id"] for a in server.world.snapshot()])
+
+    def test_view_token_cannot_read_private_notes(self):
+        self.assertEqual(self.request("/api/memory", token=self.VIEW), 401)
+        self.assertEqual(self.request("/api/ledger", token=self.VIEW), 401)
+        self.assertEqual(self.request("/api/timeline", token=self.VIEW), 401)
+
+
+class HomeNetworkTests(TokenTests):
+    """WEBGENTZ_VIEW_TOKEN without WEBGENTZ_TOKEN: this machine needs no token,
+    other devices on the network can only watch, and only with the view token."""
+
+    VIEW = "look-only"
+
+    def setUp(self):
+        for name, value in (("TOKEN", None), ("VIEW_TOKEN", self.VIEW)):
+            patcher = mock.patch.object(server, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def from_elsewhere(self):
+        patcher = mock.patch.object(server.Handler, "_from_this_machine", return_value=False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_this_machine_needs_no_token(self):
+        self.assertEqual(self.request("/event", self.event("local-hook")), 200)
+        self.assertEqual(self.request("/api/state"), 200)
+        self.assertEqual(self.request("/api/ledger"), 200)
+
+    def test_other_devices_can_watch_with_the_view_token(self):
+        self.from_elsewhere()
+        self.assertEqual(self.request("/api/state"), 401)
+        self.assertEqual(self.request("/api/state", token=self.VIEW), 200)
+        status, line = self.request(f"/stream?token={self.VIEW}", read_line=True)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.request("/", token=None), 200)
+
+    def test_other_devices_cannot_change_or_read_more(self):
+        self.from_elsewhere()
+        self.assertEqual(self.request("/event", self.event("lan-post"), token=self.VIEW), 401)
+        self.assertEqual(self.request("/api/open", {"id": "x"}, token=self.VIEW), 401)
+        self.assertEqual(self.request("/api/note", {"text": "hi"}), 401)
+        self.assertEqual(self.request("/api/memory", token=self.VIEW), 401)
+        self.assertNotIn("lan-post", [a["id"] for a in server.world.snapshot()])
+
+    # The TokenTests cases assume WEBGENTZ_TOKEN is set; they do not apply here.
+    test_requests_without_a_token_are_rejected = None
+    test_wrong_token_is_rejected = None
+    test_bearer_header_is_allowed = None
+    test_token_in_query_is_allowed = None
+    test_client_sends_its_token = None
+
+
 class BadInputTests(unittest.TestCase):
     """Odd or hostile requests get a clear 4xx answer, never a dropped connection."""
 

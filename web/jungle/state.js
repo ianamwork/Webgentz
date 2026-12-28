@@ -32,6 +32,8 @@ export const S = {
   showNames: localStorage.getItem('webgentz.showNames') !== 'false',
   focusMode: false,
   soundOn: localStorage.getItem('webgentz.soundOn') === 'true',
+  // 'jungle' or 'aquarium'. A ?theme= in the address wins for that page (main.js).
+  theme: localStorage.getItem('webgentz.theme') === 'aquarium' ? 'aquarium' : 'jungle',
 };
 
 export function upsert(a) {
