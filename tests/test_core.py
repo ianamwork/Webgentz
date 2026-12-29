@@ -227,6 +227,30 @@ class TranscriptTests(unittest.TestCase):
         self.assertEqual((tokens["input"], tokens["output"]), (110, 55))
         self.assertEqual(model, "claude-opus-5-5")  # the main agent's model
 
+    def test_helper_tokens_are_priced_at_the_helpers_own_model(self):
+        # Seen live: Haiku helpers under a Sonnet session were billed at
+        # Sonnet's rate because every token took the main session's price.
+        with open(self.path, "w") as f:
+            f.write(assistant_line("m1", 1_000_000, 0, model="claude-big"))
+        helpers = os.path.join(self.dir.name, "abc", "subagents")
+        os.makedirs(helpers)
+        with open(os.path.join(helpers, "agent-1.jsonl"), "w") as f:
+            f.write(assistant_line("h1", 1_000_000, 0, model="claude-small"))
+        tokens, model, by_model = TranscriptReader().totals_by_model(self.path)
+        self.assertEqual(by_model["claude-big"]["input"], 1_000_000)
+        self.assertEqual(by_model["claude-small"]["input"], 1_000_000)
+        table = {"claude-big": {"input": 10, "output": 0, "cache_read": 0, "cache_write": 0},
+                 "claude-small": {"input": 1, "output": 0, "cache_read": 0, "cache_write": 0}}
+        world = World(pricing=Pricing(table=table))
+        world.apply(normalize_event({"session_id": "s", "event": "start", "transcript_path": self.path}, now=1))
+        agent = world.agents["s"]
+        self.assertAlmostEqual(agent["cost_usd"], 11.0)  # 10 + 1, not 10 + 10
+        self.assertTrue(agent["cost_known"])
+        # Nothing new in the transcript: nothing is billed twice.
+        world.apply(normalize_event({"session_id": "s", "event": "tool_end", "tool": "Bash",
+                                     "transcript_path": self.path}, now=2))
+        self.assertAlmostEqual(agent["cost_usd"], 11.0)
+
     def test_missing_file_counts_nothing(self):
         tokens, model = TranscriptReader().totals(os.path.join(self.dir.name, "nope.jsonl"))
         self.assertEqual(sum(tokens.values()), 0)
@@ -298,6 +322,26 @@ class HookTests(unittest.TestCase):
         e = normalize_event(transform({"session_id": "s", "hook_event_name": "PreToolUse",
                                        "tool_name": "Bash", "agent_type": "general-purpose"}))
         self.assertEqual(e["agent_type"], "claude-code")
+
+
+    def test_codex_hooks_join_the_watchers_codex_animal(self):
+        # Seen live: Codex runs ~/.codex/hooks.json with this same script, and
+        # each Codex run showed up twice, once as a Claude Code animal.
+        from webgentz_hook import transform
+        sid = "01a2bf39-8d05-71e2-aadc-f6bbde3ab017"
+        raw = {"session_id": sid, "hook_event_name": "PreToolUse", "tool_name": "Bash",
+               "tool_input": {"command": "echo hi"}, "model": "gpt-6-luna", "cwd": "/code/x",
+               "transcript_path": f"/Users/me/.codex/sessions/2026/12/28/rollout-2026-12-28T16-35-50-{sid}.jsonl"}
+        e = normalize_event(transform(raw))
+        self.assertEqual(e["agent_type"], "codex")
+        self.assertEqual(e["session_id"], f"codex-{sid}")  # codex_watch.py's id for the same run
+        self.assertNotIn("transcript_path", e)              # not Claude's format
+
+    def test_claude_code_transcripts_are_not_mistaken_for_codex(self):
+        from webgentz_hook import transform
+        e = transform({"session_id": "s", "hook_event_name": "Stop",
+                       "transcript_path": "/Users/me/.claude/projects/x/s.jsonl"})
+        self.assertEqual((e["agent_type"], e["session_id"]), ("claude-code", "s"))
 
 
 class OddEventNameTests(unittest.TestCase):

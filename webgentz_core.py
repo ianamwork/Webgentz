@@ -259,11 +259,11 @@ class TranscriptReader:
         self.files = {}  # path -> {"offset": int, "usage": {msg_id: usage}, "model": str}
 
     def _read_file(self, path):
-        state = self.files.setdefault(path, {"offset": 0, "usage": {}, "model": None, "answer": ""})
+        state = self.files.setdefault(path, {"offset": 0, "usage": {}, "models": {}, "model": None, "answer": ""})
         try:
             size = os.path.getsize(path)
             if size < state["offset"]:  # the file was replaced, start over
-                state.update(offset=0, usage={}, model=None, answer="")
+                state.update(offset=0, usage={}, models={}, model=None, answer="")
             if size == state["offset"]:
                 return state
             with open(path, "rb") as f:
@@ -286,7 +286,9 @@ class TranscriptReader:
             if not isinstance(message, dict) or not isinstance(message.get("usage"), dict):
                 continue
             state["model"] = message.get("model") or state["model"]
-            state["usage"][message.get("id") or record.get("uuid")] = message["usage"]
+            key = message.get("id") or record.get("uuid")
+            state["usage"][key] = message["usage"]
+            state["models"][key] = message.get("model") or state["model"]
             content = message.get("content")
             if isinstance(content, list):
                 text = "\n".join(b.get("text", "") for b in content
@@ -304,10 +306,21 @@ class TranscriptReader:
 
     def totals(self, transcript_path):
         """Returns (tokens, model) for a session, helpers included."""
+        tokens, model, _ = self.totals_by_model(transcript_path)
+        return tokens, model
+
+    def totals_by_model(self, transcript_path):
+        """Returns (tokens, model, {model: tokens}) for a session, helpers included.
+
+        Helpers often run on a cheaper model than their main session (a Haiku
+        helper under a Sonnet session), so their tokens must be priced at
+        their own model's rate, not the main session's.
+        """
         tokens = empty_tokens()
+        by_model = {}
         model = None
         if not transcript_path:
-            return tokens, model
+            return tokens, model, by_model
         paths = [transcript_path]
         base = transcript_path[:-6] if transcript_path.endswith(".jsonl") else transcript_path
         paths += sorted(glob.glob(os.path.join(base, "subagents", "*.jsonl")))
@@ -318,12 +331,16 @@ class TranscriptReader:
                 state = self._read_file(path)
                 if i == 0:
                     model = state["model"]
-                for usage in state["usage"].values():
-                    tokens["input"] += usage.get("input_tokens") or 0
-                    tokens["output"] += usage.get("output_tokens") or 0
-                    tokens["cache_read"] += usage.get("cache_read_input_tokens") or 0
-                    tokens["cache_write"] += usage.get("cache_creation_input_tokens") or 0
-        return tokens, model
+                for key, usage in state["usage"].items():
+                    m = state["models"].get(key) or state["model"]
+                    bucket = by_model.setdefault(m, empty_tokens())
+                    for kind, field in (("input", "input_tokens"), ("output", "output_tokens"),
+                                        ("cache_read", "cache_read_input_tokens"),
+                                        ("cache_write", "cache_creation_input_tokens")):
+                        n = usage.get(field) or 0
+                        tokens[kind] += n
+                        bucket[kind] += n
+        return tokens, model, by_model
 
 
 # ---------------------------------------------------------------- pricing
@@ -435,6 +452,7 @@ class World:
         self.layers = layers or LayerConfig()
         self.pricing = pricing or Pricing()
         self.transcripts = transcripts or TranscriptReader()
+        self.model_tokens = {}  # agent id -> {model: tokens already priced}
 
     def _new_agent(self, event):
         sid = event["session_id"]
@@ -553,11 +571,13 @@ class World:
     def _count(self, agent, event, name):
         """Update tokens and cost. Returns what this event added."""
         before = dict(agent["tokens"])
+        priced = None  # (cost, known) when the transcript priced each model itself
         # Claude Code: the transcript holds the true running totals.
         if event.get("transcript_path") and name in ("start", "prompt", "tool_end", "done", "helper_done", "end"):
-            tokens, model = self.transcripts.totals(event["transcript_path"])
+            tokens, model, by_model = self.transcripts.totals_by_model(event["transcript_path"])
             if any(tokens.values()):
                 agent["tokens"] = tokens
+                priced = self._price_by_model(agent["id"], by_model)
             if model:
                 agent["model"] = model
         if event.get("tokens"):  # running totals reported by the agent
@@ -569,6 +589,10 @@ class World:
         added = {k: max(0, agent["tokens"][k] - before.get(k, 0)) for k in TOKEN_KINDS}
         if "cost_usd" in event:
             cost = event["cost_usd"]
+        elif priced is not None and not event.get("tokens") and not event.get("usage"):
+            cost, known = priced
+            if not known:
+                agent["cost_known"] = False
         elif any(added.values()):
             cost = self.pricing.cost(agent["model"], added)
             if cost is None:
@@ -579,6 +603,26 @@ class World:
         agent["cost_usd"] += cost
         return {"tokens": added, "cost_usd": cost, "tool": event.get("tool") if name == "tool_start" else None,
                 "prompt": name == "prompt"}
+
+    def _price_by_model(self, agent_id, by_model):
+        """Cost of the tokens added since last time, each model at its own price.
+
+        Returns (cost, known); known is False if some model has no price.
+        """
+        seen = self.model_tokens.setdefault(agent_id, {})
+        cost, known = 0.0, True
+        for model, tokens in by_model.items():
+            prev = seen.get(model) or empty_tokens()
+            added = {k: max(0, tokens[k] - prev.get(k, 0)) for k in TOKEN_KINDS}
+            seen[model] = dict(tokens)
+            if not any(added.values()):
+                continue
+            c = self.pricing.cost(model, added)
+            if c is None:
+                known = False
+            else:
+                cost += c
+        return cost, known
 
     def view(self, agent, now=None):
         """The agent as the page should show it, with time-based states worked out."""

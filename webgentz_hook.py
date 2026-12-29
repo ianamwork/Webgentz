@@ -82,8 +82,26 @@ def where_am_i(env=os.environ):
     return where
 
 
+def is_codex(payload):
+    """Codex CLI runs the same hooks file format, so this script gets its events
+    too. Its transcripts live under ~/.codex/, which is how we tell them apart."""
+    path = str(payload.get("transcript_path") or "").replace("\\", "/")
+    return "/.codex/" in path
+
+
 def transform(payload):
-    """Turn a Claude Code hook payload into a Webgentz event."""
+    """Turn a Claude Code (or Codex) hook payload into a Webgentz event."""
+    if is_codex(payload):
+        # Report under the same id codex_watch.py uses, so the hooks (fast tool
+        # and prompt updates) and the watcher (token counts) feed one Codex
+        # animal instead of a second, Claude-looking one. The transcript is in
+        # Codex's own format, which only codex_watch.py reads.
+        if payload.get("session_id"):
+            payload["session_id"] = f"codex-{payload['session_id']}"
+        payload.pop("agent_type", None)
+        payload.pop("transcript_path", None)
+        payload["agent_type"] = "codex"
+        return payload
     # Claude Code uses `agent_type` for the kind of helper agent (for example
     # "general-purpose"). In Webgentz that field picks the animal, so keep
     # Claude Code's value under another name.
