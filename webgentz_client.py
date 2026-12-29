@@ -121,7 +121,8 @@ def usage_from_response(response):
 class Agent:
     """One agent run in the jungle."""
 
-    def __init__(self, name, agent_type="python", layer=None, session_id=None, url=None, cwd=None, link=None, token=None):
+    def __init__(self, name, agent_type="python", layer=None, session_id=None, url=None, cwd=None, link=None, token=None,
+                 parent=None):
         self.name = name
         self.agent_type = agent_type
         self.layer = layer
@@ -131,12 +132,17 @@ class Agent:
         self.cwd = cwd or os.getcwd()
         # a web page to open when you click this agent, e.g. where it posts its results
         self.link = link
+        # the Agent (or session_id) that started this one: it is drawn as a
+        # small helper next to that agent instead of getting its own spot
+        self.parent_id = parent.session_id if isinstance(parent, Agent) else parent
 
     def _send(self, event, **fields):
         body = {"v": 1, "session_id": self.session_id, "event": event, "name": self.name,
                 "agent_type": self.agent_type, "cwd": self.cwd}
         if self.layer:
             body["layer"] = self.layer
+        if self.parent_id:
+            body["parent_id"] = self.parent_id
         body.update({k: v for k, v in fields.items() if v is not None})
         _get_sender().send(self.url, body, self.token)
 

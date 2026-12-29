@@ -857,6 +857,25 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
+def open_server(make, wait=False, sleep=time.sleep, every=30):
+    """Open the listening socket. With `wait` (set by autostart.py), a port that
+    is already taken, such as by a jungle started by hand, is retried quietly
+    every `every` seconds instead of exiting. Exiting made launchd restart the
+    server every 10 seconds, and one Mac logged that 54,000 times in a week."""
+    told = False
+    while True:
+        try:
+            return make()
+        except OSError:
+            if not wait:
+                raise
+            if not told:
+                print(f"Port {PORT} is in use, probably by a jungle started by hand. "
+                      f"Waiting for it to close; checking every {every}s.", flush=True)
+                told = True
+            sleep(every)
+
+
 def main():
     # Read memory_path from webgentz.json if not set by env var.
     if not memory.vault and CONFIG_PATH.exists():
@@ -878,7 +897,8 @@ def main():
         except (EventError, KeyError):
             continue
     try:
-        server = ThreadingHTTPServer((HOST, PORT), Handler)
+        server = open_server(lambda: ThreadingHTTPServer((HOST, PORT), Handler),
+                             wait=os.environ.get("WEBGENTZ_WAIT_FOR_PORT") == "1")
     except OSError:
         sys.exit(f"Port {PORT} is already in use. The jungle may already be running "
                  f"(check with `python3 autostart.py status`), or set WEBGENTZ_PORT to another port.")

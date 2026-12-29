@@ -1,5 +1,6 @@
 // Webgentz jungle renderer — scenery and animals adapted from web/world.js.
 // JungleEngine.mount(canvas, {hour, onHover, onClick, onBank, onBoard, onHour}) -> {setAgents, setHour, animateTo, destroy}
+// An agent may carry helpers: {shown: [{id, status}], more} (its subagents), drawn small behind it.
 (() => {
   "use strict";
   const W = 576, H = 432, RS = 2, TRUNK_X = 288, GROUND_Y = 310, TUNNEL_TOP = 328, TUNNEL_FLOOR = 410;
@@ -663,11 +664,13 @@
     let needN = 0, place = null;
     const ANIM = type => (KINDS[type] || KINDS.frontend).animal;
     const keyOf = d => { const l = d.status === "sleeping" ? "houses" : d.location; return l === "townhall" ? "board" : d.layer + l; };
+    // Agents trailing helpers need more room so the helpers do not mix.
+    const kidRoom = crowd => 10 * Math.max(0, ...crowd.map(o => (o.data.helpers && o.data.helpers.shown.length) || 0));
     function target(a) {
       const d = a.data, loc = d.status === "sleeping" ? "houses" : d.location, Z = ZONES[d.layer] || ZONES.understory;
       const base = loc === "townhall" ? [BOARD.x, BOARD.y] : Z[loc] || Z.square, key = keyOf(d);
       const crowd = [...agents.values()].filter(o => keyOf(o.data) === key).sort((p, q) => p.data.started - q.data.started);
-      const i = Math.max(0, crowd.indexOf(a)), dx = i === 0 ? 0 : (i % 2 ? -1 : 1) * Math.ceil(i / 2) * (loc === "townhall" ? 22 : 28);
+      const i = Math.max(0, crowd.indexOf(a)), dx = i === 0 ? 0 : (i % 2 ? -1 : 1) * Math.ceil(i / 2) * ((loc === "townhall" ? 22 : 28) + kidRoom(crowd));
       return fixSpot(base[0] + dx, base[1]);
     }
     function fixSpot(x, y) {
@@ -735,7 +738,7 @@
         seen.add(d.id); let a = agents.get(d.id);
         if (!a) {
           const z = target({ data: d }), roots = d.layer === "roots";
-          a = { data: d, x: roots ? W + 16 : -16, y: roots ? TUNNEL_FLOOR : z.y, segs: [], face: 1, step: 0, t: Math.random() * 5, spd: 0.8 + Math.random() * 0.4, wanderAt: now + 3000 + Math.random() * 4000, cele: 0, pop: 0, vert: 0, air: false, land: 0 };
+          a = { data: d, x: roots ? W + 16 : -16, y: roots ? TUNNEL_FLOOR : z.y, segs: [], face: 1, step: 0, t: Math.random() * 5, spd: 0.8 + Math.random() * 0.4, wanderAt: now + 3000 + Math.random() * 4000, cele: 0, pop: 0, vert: 0, air: false, land: 0, kids: new Map() };
           agents.set(d.id, a);
         } else {
           const p = a.data;
@@ -752,6 +755,45 @@
       needN = list.filter(d => d.status === "needs_you").length;
       const need = list.filter(d => d.status === "needs_you" || d.status === "stuck").length;
       const h = need >= 4 ? 0 : need >= 2 ? 1 : 2; if (h !== band) scenery(h);
+    }
+    // Helpers (subagents) follow their parent like ducklings, in a short line
+    // behind it, catching up when it moves. Only a few are drawn (the page sends at most three); the rest are a
+    // "+N" on the parent's name chip.
+    const KID = 0.6;
+    // Where helper i stands: in a short line just behind the parent.
+    function kidSpot(a, i) { return { x: a.x - a.face * (11 + i * 8), y: a.y }; }
+    function stepKids(a, dt) {
+      const want = (a.data.helpers && a.data.helpers.shown) || [], keep = new Set();
+      want.forEach((h, i) => {
+        keep.add(h.id);
+        const to = kidSpot(a, i);
+        let k = a.kids.get(h.id);
+        if (!k) { k = { x: a.x, y: a.y, face: a.face, t: Math.random() * 5 }; a.kids.set(h.id, k); }
+        const nx = k.x + (to.x - k.x) * Math.min(1, dt * 9), ny = k.y + (to.y - k.y) * Math.min(1, dt * 9);
+        if (Math.abs(nx - k.x) > 0.05) k.face = nx > k.x ? 1 : -1;
+        k.moving = Math.hypot(nx - k.x, ny - k.y) > 0.05;
+        k.x = nx; k.y = ny; k.t += dt; k.status = h.status;
+      });
+      for (const id of [...a.kids.keys()]) if (!keep.has(id)) a.kids.delete(id);
+    }
+    function drawKids(a, t) {
+      if (!a.kids.size) return;
+      const d = a.data, an = ANIM(d.agent_type), Hh = (HGT[an] || 14) * KID;
+      for (const k of a.kids.values()) {
+        const working = k.status === "working";
+        const oy = working || k.moving ? -Math.abs(Math.sin(k.t * 9)) * 1.6 : Math.sin(k.t * 1.3) * 0.4;
+        const step = working || k.moving ? Math.floor(k.t * 7) % 2 : 0;
+        if (!a.air && !a.vert) { ctx.fillStyle = "rgba(0,0,0,0.22)"; ctx.beginPath(); ctx.ellipse(k.x, k.y + 1, 4, 1.3, 0, 0, 6.28); ctx.fill(); }
+        ctx.save(); ctx.translate(Math.round(k.x), Math.round(k.y + oy));
+        if (k.face < 0) ctx.scale(-1, 1);
+        if (k.status === "stuck" || k.status === "idle") ctx.globalAlpha = 0.7;
+        ctx.drawImage(sprite(d.agent_type, step, d.color), -FX * KID, -FY * KID, SW * KID, SH * KID);
+        ctx.restore();
+        const top = Math.round(k.y + oy - Hh - 5), x = Math.round(k.x);
+        // Waiting for a person is the one helper state worth a full-size sign.
+        if (k.status === "needs_you") { const b = Math.round(Math.sin(t * 6) * 1.5); px(ctx, x - 4, top - 8 + b, 9, 11, "#10170f"); px(ctx, x - 3, top - 7 + b, 7, 9, "#ffd23f"); px(ctx, x, top - 6 + b, 1, 4, "#10170f"); px(ctx, x, top - 1 + b, 1, 1, "#10170f"); }
+        else if (k.status === "stuck") { px(ctx, x - 1, top + 1, 3, 3, "#10170f"); px(ctx, x, top + 2, 1, 1, "#f8a830"); }
+      }
     }
     function drawAgent(a, now, t, dt) {
       const d = a.data, st = d.status, an = ANIM(d.agent_type), moving = a.segs.length > 0, Hh = HGT[an] || 14;
@@ -800,6 +842,7 @@
         const gx = a.x + ox, gy = a.y + oy - Hh / 2, R = 16 + glow * 8, g = ctx.createRadialGradient(gx, gy, 0, gx, gy, R);
         g.addColorStop(0, "rgba(255,226,120," + 0.75 * glow + ")"); g.addColorStop(1, "rgba(255,226,120,0)"); ctx.fillStyle = g; ctx.fillRect(gx - R, gy - R, R * 2, R * 2);
       }
+      drawKids(a, t);
       if (!a.air && !a.vert) { ctx.fillStyle = "rgba(0,0,0,0.28)"; ctx.beginPath(); ctx.ellipse(a.x + ox, a.y + 1, Math.max(4, 9 + oy * 0.25), 2.2, 0, 0, 6.28); ctx.fill(); }
       const s = sprite(d.agent_type, step, d.color);
       ctx.save(); ctx.translate(Math.round(a.x + ox), Math.round(a.y + oy));
@@ -843,6 +886,7 @@
           if (s.u >= 1) { a.segs.shift(); if (!a.segs.length) { a.vert = 0; a.air = false; a.land = now; } }
         } else { a.t += dt; if (now > a.wanderAt) wander(a, now); }
       }
+      for (const a of agents.values()) stepKids(a, dt);
       ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(back, 0, 0); ctx.setTransform(RS, 0, 0, RS, 0, 0);
       drawBank(ctx, place === "bank"); drawBoard(ctx, place === "board", needN);
       for (const a of [...agents.values()].sort((p, q) => p.y - q.y)) drawAgent(a, now, t, dt);
