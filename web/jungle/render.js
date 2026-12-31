@@ -11,7 +11,7 @@ import { morph } from './morph.js';
 import { helperSummary } from './helpers.js';
 import { cancelLeave, leave, setShown } from './motion.js';
 import { activeAgents, agentSummary, av, displayName, helpersOf, layerDisplayName, liveAgents, openLabel, providerBadge, shortName, sortedAgents, statusTag } from './agents.js';
-import { buildBrief, greeting, waitingOnYou } from './inbox.js';
+import { waitingOnYou } from './inbox.js';
 
 export let rafId = 0;
 
@@ -94,9 +94,6 @@ export function renderHUD() {
       '</div>' +
       '<button class="btn-bp hud-btn" id="btn-settings" aria-label="Settings" aria-expanded="' + S.settingsOpen + '" onclick="toggleSettings()">' +
         BP + SVG.gear + '<span id="hud-clock">' + clock(S.hour) + '</span>' +
-      '</button>' +
-      '<button class="btn-bp hud-btn btn-brief" id="btn-brief" title="Your brief (B)" aria-label="Your brief" onclick="openBrief()">' +
-        BP + SVG.sun + '<span>Brief</span>' +
       '</button>' +
       '<button class="btn-bp btn-focus" id="btn-focus" aria-label="' + (S.focusMode ? 'Exit theater mode' : 'Theater mode') + '" title="Theater mode (F)" onclick="toggleFocusMode()">' +
         BP + (S.focusMode ? SVG.compress : SVG.expand) +
@@ -573,60 +570,6 @@ export function renderQuestLog() {
 
 function cap(text) { return text ? text.charAt(0).toUpperCase() + text.slice(1) : ''; }
 
-// Today's and yesterday's spend from the history the page already loads.
-function spendFor(day) {
-  const row = S.bankHistory.find(function(r) { return r.day === day; });
-  return row ? row.cost : 0;
-}
-
-// The brief: what needs you, what finished since you last looked, what it cost.
-export function renderBrief() {
-  const panel = el('brief-panel');
-  if (!panel) return;
-  if (!S.briefOpen) { setShown(panel, false); return; }
-  setShown(panel, true);
-  panel.className = 'bp modal-panel brief-panel-el';
-  panel.setAttribute('role', 'dialog');
-  panel.setAttribute('aria-label', 'Your brief');
-  const now = new Date();
-  const yest = new Date(now.getTime() - 86400000);
-  const brief = buildBrief(liveAgents().concat([...S.agents.values()].filter(function(a) { return a.status === 'gone'; })), {
-    since: S.lastLook, spentToday: spendFor(localDay(now)), spentYesterday: spendFor(localDay(yest)) || null });
-  const row = function(a, text, meta, cls) {
-    return '<button class="brief-row ' + (cls || '') + '" data-key="' + esc(a.id) + '" data-opens-sheet onclick="openAgent(\'' + esc(a.id) + '\')">' +
-      av(a, 32) + '<div class="brief-row-main"><b>' + esc(shortName(a.name)) + '</b><span>' + esc(text) + '</span></div>' +
-      (meta ? '<time>' + esc(meta) + '</time>' : '') + SVG.arrow + '</button>';
-  };
-  const waiting = brief.waiting.map(function(a) {
-    return row(a, a.ask ? a.ask.text : (a.status === 'stuck' ? 'Gone quiet: ' + (a.detail || a.activity || '') : (a.detail || 'Needs you')),
-      a.status === 'stuck' && Date.now() / 1000 - (a.last_seen || 0) > 60 ? 'quiet ' + dur(a.last_seen) : '', a.status === 'stuck' ? 'is-stuck' : 'is-needs');
-  }).join('');
-  const finished = brief.finished.slice(0, 8).map(function(f) {
-    return row(f.agent, f.summary, ago(f.agent.finished_at), 'is-done');
-  }).join('');
-  const spend = brief.spend
-    ? '<div class="brief-spend" data-key="spend"><span>Spent today</span><b>' + fmtUsd(brief.spend.today) + '</b>' +
-        (brief.spend.yesterday != null ? '<span class="brief-vs">yesterday ' + fmtUsd(brief.spend.yesterday) + '</span>' : '') + '</div>'
-    : '';
-  morph(panel,
-    BP +
-    '<div class="modal-hdr" data-key="hdr">' +
-      '<div><h2 class="modal-title">' + greeting(now.getHours()) + '</h2>' +
-      '<div class="modal-sub">' + esc(now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })) + '</div></div>' +
-      '<button class="modal-close" onclick="closeModals()" title="Close" aria-label="Close">' + SVG.x + '</button>' +
-    '</div>' +
-    '<div class="brief-body" data-key="body">' +
-      '<p class="brief-lead" data-key="lead">' + brief.lines.map(esc).join(' ') + '</p>' +
-      spend +
-      (waiting ? '<section data-key="waiting"><div class="lbl">Waiting on you</div>' + waiting + '</section>' : '') +
-      (finished ? '<section data-key="finished"><div class="lbl">Finished since you last looked</div>' + finished + '</section>' : '') +
-    '</div>' +
-    '<div class="brief-foot" data-key="foot">' +
-      (brief.waiting.length ? '<button class="btn-primary" onclick="nextNeedsYou()">Start with the first one ' + SVG.arrow + '</button>' : '') +
-      '<button class="btn-secondary" onclick="closeModals()">' + (brief.waiting.length ? 'Later' : 'Got it') + '</button>' +
-    '</div>');
-}
-
 // "YYYY-MM-DD" for a local calendar day, the same format the server uses.
 function localDay(d) {
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -732,7 +675,6 @@ export function render() {
   renderAgentSheet();
   renderLedger();
   renderQuestLog();
-  renderBrief();
   renderBank();
   renderTheme();
 }

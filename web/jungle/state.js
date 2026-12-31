@@ -33,9 +33,6 @@ export const S = {
   focusMode: false,
   soundOn: localStorage.getItem('webgentz.soundOn') === 'true',
   // 'jungle' or 'aquarium'. A ?theme= in the address wins for that page (main.js).
-  briefOpen: false,
-  // when you last looked at the page (seconds): the brief lists what finished since
-  lastLook: Number(localStorage.getItem('webgentz.lastLook')) || 0,
   answerError: {},   // agent id -> why an Allow / Deny did not go through
   theme: localStorage.getItem('webgentz.theme') === 'aquarium' ? 'aquarium' : 'jungle',
 };

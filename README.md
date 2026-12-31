@@ -67,9 +67,6 @@ Click any animal (or its name tag) to open its panel: what it was asked to do,
 what it is doing now, the steps it took, its answer (with Copy), its helpers,
 and what it cost. When agents need you, a yellow **waiting on you** button
 appears at the top; click it or press **N** to step through them one by one.
-Press **B** for your brief: what is waiting on you, what finished since you
-last looked, and what today cost. It also opens by itself once a day when
-there is news.
 
 To answer Claude Code's permission questions (Allow / Always allow / Deny,
 with an optional reason) right from the panel:

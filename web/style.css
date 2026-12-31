@@ -1070,7 +1070,7 @@ html.cursor-hidden, html.cursor-hidden * { cursor: none !important; }
 /* Quiet hours (?dim=23-7): a dark veil over the whole stage. */
 #display-dim { position: absolute; inset: -8px; z-index: 50; background: rgba(0,0,0,0.72); pointer-events: none; }
 
-/* ===== Resolving what agents wait on (agent sheet, quest board, brief) ===== */
+/* ===== Resolving what agents wait on (agent sheet, quest board) ========== */
 .sheet-needs-box .lbl { color: var(--p-fg); }
 .sheet-needs-box.can-answer { border-color: var(--needs); box-shadow: inset 3px 0 0 var(--needs); }
 .sheet-needs-box.is-stuck { border-color: rgba(248,168,48,0.7); background: rgba(248,168,48,0.1); }
@@ -1135,7 +1135,7 @@ html.cursor-hidden, html.cursor-hidden * { cursor: none !important; }
 .timeline .tl-text { min-width: 0; word-break: break-word; }
 .timeline time { color: var(--p-mute); white-space: nowrap; flex: none; }
 
-/* HUD: things waiting on you, and the brief */
+/* HUD: things waiting on you */
 .hud-waiting {
   display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 var(--s-3);
   border: 1px solid var(--needs); background: rgba(255,210,63,0.92); color: #1d1f20;
@@ -1145,28 +1145,7 @@ html.cursor-hidden, html.cursor-hidden * { cursor: none !important; }
 .hud-waiting b { font-size: var(--t-xl); }
 .hud-waiting:hover { background: var(--needs); }
 @keyframes wg-attention { 0%, 100% { box-shadow: 0 0 0 0 rgba(255,210,63,0.5); } 50% { box-shadow: 0 0 0 6px rgba(255,210,63,0); } }
-.btn-brief span { margin-left: 6px; }
 
-#brief-panel { position: absolute; }
-.brief-panel-el { top: 96px; left: 50%; margin-left: max(-280px, calc(16px - 50%)); width: min(560px, calc(100% - 32px)); max-height: calc(100% - 140px); }
-.brief-body { padding: 0 var(--s-5) var(--s-4); overflow-y: auto; display: flex; flex-direction: column; gap: var(--s-4); }
-.brief-lead { margin: 0; font-size: var(--t-lg); line-height: 1.5; }
-.brief-body section { display: flex; flex-direction: column; gap: var(--s-1); }
-.brief-row {
-  display: flex; align-items: center; gap: var(--s-3); width: 100%; padding: var(--s-2) var(--s-3);
-  border: 1px solid var(--p-line); background: var(--p-soft); color: var(--p-fg); text-align: left;
-}
-.brief-row:hover { border-color: var(--p-mute); }
-.brief-row.is-needs { box-shadow: inset 3px 0 0 var(--needs); }
-.brief-row.is-stuck { box-shadow: inset 3px 0 0 var(--stuck); }
-.brief-row.is-done  { box-shadow: inset 3px 0 0 var(--done); }
-.brief-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.brief-row-main b { font: 600 var(--t-lg)/1.1 var(--font-heading); }
-.brief-row-main span { font-size: var(--t-sm); color: var(--p-mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.brief-row time { font-size: var(--t-sm); color: var(--p-mute); white-space: nowrap; }
-.brief-spend { display: flex; align-items: baseline; gap: var(--s-2); font-size: var(--t-sm); color: var(--p-mute); }
-.brief-spend b { font: 600 var(--t-2xl)/1 var(--font-heading); color: var(--p-fg); }
-.brief-foot { display: flex; gap: var(--s-2); justify-content: flex-end; padding: var(--s-3) var(--s-5) var(--s-4); border-top: 1px solid var(--p-line); }
 
 /* A soft shade behind the top bar, so its text reads over bright water or sky. */
 #stage::before {

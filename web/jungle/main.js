@@ -7,8 +7,7 @@ import { fetchDaily, fetchNotes, openStream } from './api.js';
 import { render, renderBank, renderLedger, renderQuestLog, renderSettingsPop, scheduleRender } from './render.js';
 import { renderLegend } from './legend.js';
 import { applyRealTime, applyTheme, syncAgents, world } from './engine.js';
-import { closeLedger, closeModals, closeSheet, nextNeedsYou, openBrief, toggleFocusMode } from './actions.js';
-import { buildBrief, shouldAutoOpen } from './inbox.js';
+import { closeLedger, closeModals, closeSheet, nextNeedsYou, toggleFocusMode } from './actions.js';
 import { activeAgents } from './agents.js';
 import { playDone, playNeedsYou } from './sounds.js';
 import { display, displayStreamState, renderBoard, startDisplay } from './display.js';
@@ -186,10 +185,8 @@ document.addEventListener('keydown', function(e) {
   const typing = document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);
   if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
     if (e.key === 'n' || e.key === 'N') { nextNeedsYou(); return; }
-    if (e.key === 'b' || e.key === 'B') { if (S.briefOpen) closeModals(); else openBrief(); return; }
   }
   if (e.key !== 'Escape') return;
-  if (S.briefOpen) { closeModals(); return; }
   if (S.focusMode) { toggleFocusMode(); return; }
   if (S.selectedId) { closeSheet(); return; }
   if (S.questsOpen || S.bankOpen) { closeModals(); return; }
@@ -212,22 +209,7 @@ document.addEventListener('click', function(e) {
   closeSheet();
 });
 
-// ===== Brief and countdowns ===============================================
-// Open the brief by itself the first time you look each day, once the live
-// state has arrived and there is something to tell you.
-function maybeOpenBrief() {
-  if (display.on || new URLSearchParams(location.search).has('nobrief')) return;
-  setTimeout(function() {
-    const today = new Date().toDateString();
-    const last = localStorage.getItem('webgentz.briefDay');
-    const brief = buildBrief([...S.agents.values()], { since: S.lastLook });
-    if (shouldAutoOpen(last, today, brief) && !S.selectedId && !S.questsOpen) {
-      try { localStorage.setItem('webgentz.briefDay', today); } catch (e) {}
-      openBrief();
-    }
-  }, new URLSearchParams(location.search).has('demo') ? 9000 : 1500);
-}
-
+// ===== Countdowns ========================================================
 // A question with a deadline shows its countdown, so tick once a second
 // while one is open.
 setInterval(function() {
@@ -245,7 +227,6 @@ function init() {
   startDisplay();
   if (world) { if (S.auto) applyRealTime(false); else world.setHour(mq.matches ? 22 : 12); }
   connect();
-  maybeOpenBrief();
   loadHistory();
   loadBoardNotes();
   render();

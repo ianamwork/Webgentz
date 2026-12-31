@@ -3,7 +3,7 @@
 import { el } from './format.js';
 import { S, closeHudPopups, upsert } from './state.js';
 import { agentAction, postAnswer, postApproval, postNote, postOpen } from './api.js';
-import { render, renderAgentSheet, renderBank, renderBrief, renderHUD, renderLayerLabels, renderSettingsPop, renderTheme } from './render.js';
+import { render, renderAgentSheet, renderBank, renderHUD, renderLayerLabels, renderSettingsPop, renderTheme } from './render.js';
 import { liveAgents } from './agents.js';
 import { nextWaiting } from './inbox.js';
 import { applyTheme, syncAgents, world } from './engine.js';
@@ -88,7 +88,7 @@ export function markHandled(id) {
 export function nextNeedsYou() {
   const next = nextWaiting(liveAgents(), S.selectedId);
   if (!next) return;
-  S.briefOpen = false; S.questsOpen = false; S.bankOpen = false;
+  S.questsOpen = false; S.bankOpen = false;
   setShown(el('modal-back'), false);
   S.selectedId = next.id;
   syncAgents();
@@ -96,7 +96,7 @@ export function nextNeedsYou() {
 }
 
 export function openAgent(id) {
-  S.briefOpen = false; S.questsOpen = false; S.bankOpen = false;
+  S.questsOpen = false; S.bankOpen = false;
   setShown(el('modal-back'), false);
   S.selectedId = id;
   syncAgents();
@@ -110,23 +110,6 @@ export function copyAnswer(id) {
     const b = document.getElementById('copy-answer');
     if (b) { b.dataset.done = '1'; setTimeout(function() { delete b.dataset.done; }, 1500); }
   }).catch(function() {});
-}
-
-export function openBrief() {
-  closeHudPopups();
-  S.selectedId = null; S.questsOpen = false; S.bankOpen = false;
-  S.briefOpen = true;
-  setShown(el('modal-back'), true);
-  render();
-}
-
-export function closeBrief() {
-  S.briefOpen = false;
-  setShown(el('modal-back'), false);
-  // What you've now seen stops counting as new.
-  S.lastLook = Date.now() / 1000;
-  try { localStorage.setItem('webgentz.lastLook', String(S.lastLook)); } catch (e) {}
-  renderBrief();
 }
 
 export function postBoardNote(event) {
@@ -160,7 +143,6 @@ export function openQuests()  { closeHudPopups(); S.questsOpen = true; S.bankOpe
 export function openBank()    { closeHudPopups(); S.settingsOpen = false; S.bankOpen = true; S.questsOpen = false; setShown(el('modal-back'), true); render(); }
 
 export function closeModals() {
-  if (S.briefOpen) closeBrief();
   S.questsOpen = false; S.bankOpen = false; setShown(el('modal-back'), false); render();
 }
 
@@ -253,7 +235,7 @@ export function customizeAgent(id, color) {
 // render.js builds HTML that calls these from onclick="..." attributes, which
 // only see globals, so this module puts them on window itself.
 Object.assign(window, {
-  answerAgent, closeBrief, copyAnswer, markHandled, nextNeedsYou, openAgent, openBrief,
+  answerAgent, copyAnswer, markHandled, nextNeedsYou, openAgent,
   cancelRenameLayer, closeAgentTerminal, closeLedger, closeModals, closeSheet,
   customizeAgent, dismissAgent, jumpTo, openAgentApp, openBank, openLedger,
   openQuests, postBoardNote, resolveAgent, saveLayerName, selectAgent,
