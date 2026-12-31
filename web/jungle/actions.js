@@ -7,6 +7,7 @@ import { render, renderAgentSheet, renderBank, renderHUD, renderLayerLabels, ren
 import { applyTheme, syncAgents, world } from './engine.js';
 import { defaultLayerLabel } from './agents.js';
 import { setShown } from './motion.js';
+import { closeBriefing } from './briefing.js';
 
 export function openAgentApp(id) {
   postOpen(id);
@@ -68,11 +69,11 @@ export function setLedgerTab(t){ S.ledgerTab = t; render(); }
 
 export function setChannel(id) { S.ledgerChannel = id; render(); }
 
-export function openQuests()  { closeHudPopups(); S.questsOpen = true; S.bankOpen = false; setShown(el('modal-back'), true); render(); }
+export function openQuests()  { closeHudPopups(); closeBriefing(); S.questsOpen = true; S.bankOpen = false; setShown(el('modal-back'), true); render(); }
 
-export function openBank()    { closeHudPopups(); S.settingsOpen = false; S.bankOpen = true; S.questsOpen = false; setShown(el('modal-back'), true); render(); }
+export function openBank()    { closeHudPopups(); closeBriefing(); S.settingsOpen = false; S.bankOpen = true; S.questsOpen = false; setShown(el('modal-back'), true); render(); }
 
-export function closeModals() { S.questsOpen = false; S.bankOpen = false; setShown(el('modal-back'), false); render(); }
+export function closeModals() { S.questsOpen = false; S.bankOpen = false; closeBriefing(); setShown(el('modal-back'), false); render(); }
 
 export function toggleSettings(){
   S.settingsOpen = !S.settingsOpen;

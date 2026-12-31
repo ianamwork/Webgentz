@@ -60,6 +60,33 @@ class ServerTests(unittest.TestCase):
         with urllib.request.urlopen(self.base + path) as r:
             return json.loads(r.read())
 
+    def test_briefing_reports_finished_and_waiting_agents(self):
+        self.post({"session_id": "brief-done", "event": "prompt", "cwd": "/u/thesis", "prompt": "Run the regressions"})
+        self.post({"session_id": "brief-done", "event": "done", "answer": "All four models converged."})
+        self.post({"session_id": "brief-wait", "event": "needs_you", "cwd": "/u/site", "message": "Allow Bash?"})
+        b = self.get("/api/briefing?hours=2")
+        self.assertIn("brief-wait", [i["id"] for i in b["items"]["needs_you"]])
+        done = {i["id"]: i for i in b["items"]["finished"]}
+        self.assertEqual(done["brief-done"]["task"], "Run the regressions")
+        self.assertEqual(done["brief-done"]["summary"], "All four models converged.")
+        self.assertTrue(b["speech"].startswith("Good "))
+        # "since" is clamped to the last two days; junk is a 400.
+        self.assertIn("items", self.get(f"/api/briefing?since={int(time.time()) - 600}"))
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            self.get("/api/briefing?since=yesterday")
+        self.assertEqual(ctx.exception.code, 400)
+
+    def test_owner_name_comes_from_env_or_config(self):
+        with mock.patch.dict(os.environ, {"WEBGENTZ_NAME": "Sam"}):
+            self.assertEqual(server.owner_name(), "Sam")
+        cfg = Path(TMP) / "named.json"
+        cfg.write_text('{"your_name": "Robin"}')
+        with mock.patch.dict(os.environ, {}, clear=False), mock.patch.object(server, "CONFIG_PATH", cfg):
+            os.environ.pop("WEBGENTZ_NAME", None)
+            self.assertEqual(server.owner_name(), "Robin")
+            cfg.write_text('{"your_name": 5}')
+            self.assertIsNone(server.owner_name())
+
     def test_events_build_agents_and_daily_totals(self):
         sid = "daily-test"
         self.post({"session_id": sid, "event": "start", "agent_type": "python", "model": "claude-haiku-4-5"})
@@ -268,6 +295,7 @@ class ViewTokenTests(TokenTests):
         self.assertEqual(self.request("/api/state", token=self.VIEW), 200)
         self.assertEqual(self.request("/api/daily?days=1", token=self.VIEW), 200)
         self.assertEqual(self.request("/api/notes", token=self.VIEW), 200)
+        self.assertEqual(self.request("/api/briefing", token=self.VIEW), 200)
 
     def test_view_token_cannot_change_anything(self):
         self.assertEqual(self.request("/event", self.event("view-post"), token=self.VIEW), 401)

@@ -9,6 +9,7 @@ import { ago, clock, dur, el, esc, fmtTok, fmtUsd, tokTotal } from './format.js'
 import { S } from './state.js';
 import { morph } from './morph.js';
 import { cancelLeave, leave, setShown } from './motion.js';
+import { renderBriefing } from './briefing.js';
 import { activeAgents, agentSummary, av, displayName, layerDisplayName, openLabel, providerBadge, shortName, sortedAgents, statusTag } from './agents.js';
 
 export let rafId = 0;
@@ -92,6 +93,9 @@ export function renderHUD() {
       '</button>' +
       '<button class="btn-bp btn-focus" id="btn-focus" aria-label="' + (S.focusMode ? 'Exit theater mode' : 'Theater mode') + '" title="Theater mode (F)" onclick="toggleFocusMode()">' +
         BP + (S.focusMode ? SVG.compress : SVG.expand) +
+      '</button>' +
+      '<button class="btn-bp hud-btn btn-brief" id="btn-brief" aria-label="Morning briefing" title="Morning briefing" onclick="openBriefing()">' +
+        BP + SVG.sun + '<span class="btn-brief-label">Briefing</span>' +
       '</button>' +
       '<button class="btn-bp btn-quest" id="btn-quest" onclick="openQuests()">' +
         BP + SVG.scroll + '<span class="btn-quest-label">Quest Board</span>' +
@@ -606,6 +610,7 @@ export function render() {
   renderAgentSheet();
   renderLedger();
   renderQuestLog();
+  renderBriefing();
   renderBank();
   renderTheme();
 }

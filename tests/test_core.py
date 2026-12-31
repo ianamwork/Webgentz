@@ -13,7 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from webgentz_core import (  # noqa: E402
-    BrandConfig, EventError, LayerConfig, Pricing, TranscriptReader, World, normalize_event,
+    BrandConfig, EventError, LayerConfig, Pricing, TranscriptReader, World, build_briefing, normalize_event,
     SLEEP_AFTER_SECONDS, STUCK_AFTER_SECONDS,
 )
 
@@ -308,9 +308,6 @@ class OddEventNameTests(unittest.TestCase):
                 normalize_event(raw)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class ApprovalTextTests(unittest.TestCase):
     def test_approval_text_names_the_agent_and_its_request(self):
@@ -413,3 +410,83 @@ class BrandCreatureTests(unittest.TestCase):
             os.utime(path, (T0, T0))
             self.assertEqual(cfg.brand_for("grok"), "grok")
             self.assertEqual(cfg.creature("grok", "grok", 7)["species"], "owl")
+
+
+class BriefingTests(unittest.TestCase):
+    def setUp(self):
+        self.agents = [
+            {"id": "a", "project": "webgentz", "status": "needs_you",
+             "detail": "Claude needs your permission to use Bash", "last_seen": T0 - 600},
+            {"id": "b", "project": "thesis", "status": "idle", "last_seen": T0 - 3000,
+             "answer": "## Done\nI cleaned the panel data and ran the regressions. All four converged."},
+            {"id": "c", "project": "site", "status": "working", "detail": "Edit: index.html", "last_seen": T0},
+            {"id": "h", "project": "webgentz", "status": "idle", "helper_type": "Explore", "last_seen": T0},
+        ]
+        self.events = [
+            {"session_id": "b", "event": "prompt", "prompt": "Clean the panel data", "received": T0 - 9000},
+            {"session_id": "b", "event": "done", "received": T0 - 3000},
+            {"session_id": "a", "event": "prompt", "prompt": "Add a briefing", "received": T0 - 7000},
+            {"session_id": "a", "event": "prompt", "prompt": "Make it nicer", "received": T0 - 5000},
+            {"session_id": "h", "event": "done", "helper_type": "Explore", "received": T0 - 4000},
+        ]
+
+    def brief(self, **kw):
+        args = dict(now=T0, since=T0 - 12 * 3600, local_hour=8, today="2026-12-31", yesterday="2026-12-30")
+        args.update(kw)
+        return build_briefing(kw.pop("agents", self.agents), kw.pop("events", self.events), **{
+            k: v for k, v in args.items() if k not in ("agents", "events")})
+
+    def test_lists_what_needs_you_finished_and_running(self):
+        b = self.brief()
+        self.assertEqual([i["id"] for i in b["items"]["needs_you"]], ["a"])
+        self.assertEqual([i["id"] for i in b["items"]["finished"]], ["b"])
+        self.assertEqual([i["id"] for i in b["items"]["working"]], ["c"])
+        self.assertEqual(b["headline"], "One agent needs you, one job finished while you were away "
+                                        "and one agent is still working.")
+
+    def test_finished_job_reads_naturally(self):
+        b = self.brief()
+        f = b["items"]["finished"][0]
+        self.assertEqual(f["task"], "Clean the panel data")
+        self.assertEqual(f["minutes"], 100)
+        self.assertEqual(f["summary"], "I cleaned the panel data and ran the regressions.")
+        self.assertIn("thesis finished \u201cClean the panel data\u201d after about 2 hours.", b["speech"])
+
+    def test_helpers_are_left_out(self):
+        b = self.brief()
+        ids = [i["id"] for group in ("needs_you", "finished", "working") for i in b["items"][group]]
+        self.assertNotIn("h", ids)
+
+    def test_old_jobs_are_not_news(self):
+        b = self.brief(since=T0 - 1000)
+        self.assertEqual(b["items"]["finished"], [])
+
+    def test_on_your_mind_and_notes(self):
+        notes = [{"author": "you", "text": "call the bank", "received": T0 - 100},
+                 {"author": "Approved", "text": "Approved x", "received": T0 - 50}]
+        b = self.brief(notes=notes)
+        self.assertEqual(b["items"]["on_your_mind"][0]["project"], "webgentz")
+        self.assertEqual(b["items"]["on_your_mind"][0]["latest"], "Make it nicer")
+        self.assertEqual([n["text"] for n in b["items"]["notes"]], ["call the bank"])
+
+    def test_spend_compares_yesterday_with_a_usual_day(self):
+        daily = [{"day": "2026-12-30", "cost_usd": 4.0}, {"day": "2026-12-29", "cost_usd": 2.0},
+                 {"day": "2026-12-28", "cost_usd": 2.0}, {"day": "2026-12-31", "cost_usd": 0.5}]
+        b = self.brief(daily_rows=daily)
+        self.assertEqual(b["spend"], {"today": 0.5, "yesterday": 4.0, "week_average": 2.0})
+        self.assertIn("Yesterday cost $4.00, about double your usual day.", b["paragraphs"])
+
+    def test_greeting_by_time_and_name(self):
+        self.assertEqual(self.brief(name="Ian")["greeting"], "Good morning, Ian.")
+        self.assertEqual(self.brief(local_hour=15)["greeting"], "Good afternoon.")
+        self.assertEqual(self.brief(local_hour=21)["greeting"], "Good evening.")
+
+    def test_quiet_night(self):
+        b = build_briefing([], [], now=T0, local_hour=7)
+        self.assertEqual(b["headline"], "All quiet. Nothing is waiting on you.")
+        self.assertEqual(b["paragraphs"], [])
+        self.assertTrue(b["speech"].startswith("Good morning."))
+
+
+if __name__ == "__main__":
+    unittest.main()

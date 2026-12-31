@@ -38,6 +38,8 @@ Codex logs       ─▶ codex_watch.py ────┘                    └─
   a screen left running in a room (docs/TERRARIUM.md). `aquarium-engine.js` is
   a fish-tank renderer with the same API as `jungle-engine.js`; `S.theme` and
   `worldEngine()` in `agents.js` pick one.
+  `briefing.js` + `briefing-logic.js` (pure, tested) show the morning briefing
+  from `GET /api/briefing` (`build_briefing()` in `webgentz_core.py`).
   `history.html/js` reads `/api/daily`, `/api/ledger`, `/api/timeline`.
   UI changes: run `docs/QA-jungle-ui.md`.
 

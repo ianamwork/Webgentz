@@ -84,6 +84,20 @@ keeps itself connected. Double-tap it to swap the jungle for a fish tank
 (`&theme=aquarium`). To put it on an iPad, a spare monitor or a Raspberry Pi in a
 glass jar, see [docs/TERRARIUM.md](docs/TERRARIUM.md).
 
+## Your morning briefing
+
+The first time you open the page each morning, Webgentz greets you with a
+short briefing, like a personal assistant would: which agents are waiting on
+you, what finished while you were away (with the first line of each answer),
+what is still running, the projects you've mostly been asking about, notes you
+left yourself on the Quest Board, and what yesterday cost next to a usual day.
+Each agent in it has buttons to approve, open its app or find it on the tree.
+**Read it to me** speaks it with your computer's own voice. Open it any time
+with the **Briefing** button. The words are written on your machine from your
+own history; nothing is sent anywhere. Put `"your_name": "Ian"` in
+`webgentz.json` (or set `WEBGENTZ_NAME`) to be greeted by name. The display
+page shows a short version in the morning (see docs/TERRARIUM.md).
+
 ## Choosing each agent's layer
 
 Copy `webgentz.example.json` to `webgentz.json` and list which project folders
@@ -246,6 +260,7 @@ browser history. If `WEBGENTZ_TOKEN` is not set, nothing changes.
 | `WEBGENTZ_TOKEN`               | not set                 | shared secret the server requires and senders send |
 | `WEBGENTZ_HOST`                | `127.0.0.1`             | `0.0.0.0` lets other devices on your network connect |
 | `WEBGENTZ_VIEW_TOKEN`          | not set                 | watch-only secret for a display on another device ([docs/TERRARIUM.md](docs/TERRARIUM.md)) |
+| `WEBGENTZ_NAME`                | not set                 | your name for the morning briefing's greeting |
 | `WEBGENTZ_CONFIG`              | `webgentz.json`         | which projects live on which layer     |
 | `WEBGENTZ_PRICING`             | `pricing.json`          | dollar prices per model                |
 | `WEBGENTZ_BRANDS`              | `brands.json`           | which creature each AI brand becomes   |

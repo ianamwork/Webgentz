@@ -26,7 +26,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from memory import ObsidianMemory
-from webgentz_core import BrandConfig, EventError, LayerConfig, Pricing, World, normalize_event
+from webgentz_core import BrandConfig, EventError, LayerConfig, Pricing, World, build_briefing, normalize_event
 
 _cloud_port = os.environ.get("PORT")  # set by Fly.io, Railway, Render, etc.
 HOST = os.environ.get("WEBGENTZ_HOST", "0.0.0.0" if _cloud_port else "127.0.0.1")
@@ -54,7 +54,7 @@ TOKEN = os.environ.get("WEBGENTZ_TOKEN") or None
 # WEBGENTZ_TOKEN), this Mac keeps full access with no token and every other
 # device must bring the view token and can only watch. See docs/TERRARIUM.md.
 VIEW_TOKEN = os.environ.get("WEBGENTZ_VIEW_TOKEN") or None
-VIEW_PATHS = frozenset(["/stream", "/api/state", "/api/daily", "/api/notes"])
+VIEW_PATHS = frozenset(["/stream", "/api/state", "/api/daily", "/api/notes", "/api/briefing"])
 
 # Origins allowed to POST /event from a browser (the tracker userscript).
 # These are AI web tools whose pages run the tracker.user.js userscript.
@@ -595,6 +595,32 @@ CONTENT_TYPES = {
 }
 
 
+def owner_name():
+    """Your first name for the briefing's greeting: WEBGENTZ_NAME, else
+    "your_name" in webgentz.json, else none ("Good morning.")."""
+    if os.environ.get("WEBGENTZ_NAME"):
+        return os.environ["WEBGENTZ_NAME"].strip()[:40] or None
+    try:
+        value = json.loads(CONFIG_PATH.read_text(encoding="utf-8")).get("your_name")
+    except (OSError, ValueError, AttributeError):
+        return None
+    if not isinstance(value, str):
+        return None
+    return value.strip()[:40] or None
+
+
+def briefing(since=None, now=None):
+    """The morning briefing (webgentz_core.build_briefing) from live data."""
+    now = time.time() if now is None else now
+    since = now - 12 * 3600 if since is None else since
+    today = day_of(now)
+    return build_briefing(
+        world.snapshot(now), store.recent_events(min(since, now - 36 * 3600)),
+        daily_rows=store.daily(8), notes=store.notes(50), now=now, since=since,
+        local_hour=datetime.fromtimestamp(now).hour, today=today,
+        yesterday=day_of(now - 86400), name=owner_name())
+
+
 def ingest(raw):
     """Check one incoming event, update the world, save it, and tell the page."""
     event = normalize_event(raw)
@@ -794,6 +820,18 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/notes":
             limit = self._number(query, "limit", 100, 1, 500)
             return self._json(200, {"notes": store.notes(limit)})
+        if url.path == "/api/briefing":
+            # ?since=<unix time> is when you last looked (the page remembers
+            # it); ?hours= is the fallback window. Either way at most 2 days.
+            hours = self._number(query, "hours", 12, 1, 48)
+            now = time.time()
+            since = now - hours * 3600
+            if query.get("since"):
+                try:
+                    since = max(now - 48 * 3600, min(now, float(query["since"][0])))
+                except ValueError:
+                    raise _BadQuery("'since' must be a Unix time in seconds") from None
+            return self._json(200, briefing(since, now))
         if url.path == "/api/memory":
             n = self._number(query, "n", 20, 1, 200)
             project = (query.get("project") or [None])[0]

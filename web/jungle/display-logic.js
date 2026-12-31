@@ -7,7 +7,9 @@
 const BOARD_ORDER = { needs_you: 0, stuck: 1, working: 2, done: 3, idle: 4 };
 
 // Read the display options from a query string such as
-// "?display&dim=23-7&sound=on". Unknown or malformed values are ignored.
+// "?display&dim=23-7&sound=on&brief=6-10". Unknown or malformed values are
+// ignored. `brief` is when the morning briefing sits on top of the board
+// (5 AM to noon unless given; brief=off hides it).
 export function parseDisplayOptions(search) {
   const p = new URLSearchParams(search || '');
   const on = p.has('display') || p.has('terrarium');
@@ -15,6 +17,7 @@ export function parseDisplayOptions(search) {
     on: on,
     dim: parseHourRange(p.get('dim')),
     sound: p.get('sound') === 'on' || p.get('sound') === '1',
+    brief: p.get('brief') === 'off' ? null : (parseHourRange(p.get('brief')) || { from: 5, to: 12 }),
   };
 }
 
