@@ -62,6 +62,9 @@ def launch_agent(name):
         # is kept too. Run install again after changing one.
         "EnvironmentVariables": {**{k: v for k, v in os.environ.items() if k.startswith("WEBGENTZ_")},
                                  "WEBGENTZ_PORT": PORT, "WEBGENTZ_PROXY_PORT": PROXY_PORT,
+                                 # If the port is taken, wait for it rather than exit:
+                                 # KeepAlive would restart us every 10s forever.
+                                 "WEBGENTZ_WAIT_FOR_PORT": "1",
                                  "PYTHONUNBUFFERED": "1"},
     }
 

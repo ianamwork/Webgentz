@@ -41,7 +41,23 @@ in the middle, and `end` when it shuts down.
 
 Claude Code's own hook names are accepted too and mean the same thing:
 `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`,
-`Notification`, `Stop`, `SubagentStop`, `SessionEnd`.
+`Notification`, `Stop`, `SubagentStart`, `SubagentStop`, `SessionEnd`.
+
+### Helpers (subagents)
+
+An agent can start helper agents. A helper sends its own events with its own
+`session_id`, plus `parent_id` set to the `session_id` of the agent that
+started it. The jungle draws it as a small creature following that agent
+instead of giving it a spot of its own, and lists it in that agent's details.
+When the parent sends `end`, its helpers leave with it.
+
+Claude Code needs nothing extra: hooks that fire inside a subagent carry the
+main session's `session_id` and the subagent's `agent_id`, and the server
+turns those into the helper's own events with `parent_id` set (`SubagentStart`
+is the helper's `start`; `SubagentStop` with an `agent_id` is its `end`).
+Claude Code does not say which subagent started a nested subagent, so nested
+helpers all belong to the main session. A helper's tokens are counted with its
+main session (from the transcript), not on the helper.
 
 ## Fields
 
@@ -54,6 +70,7 @@ Claude Code's own hook names are accepted too and mean the same thing:
 | `brand`          | no       | string | the AI brand behind the agent, e.g. `claude`, `grok`, `openai`, `gemini`. Decides the animal family. Optional: without it the brand comes from `agent_type`, then from `model` |
 | `name`           | no       | string | the name shown in the jungle (default: project folder + id) |
 | `layer`          | no       | string | `roots`, `understory` or `canopy` (default: from `webgentz.json`) |
+| `parent_id`      | no       | string | the `session_id` of the agent that started this one; it is then shown as that agent's helper |
 | `cwd`            | no       | string | the agent's project folder, used to pick a layer |
 | `model`          | no       | string | the model in use, used to work out cost |
 | `tool`           | no       | string | the tool name, on `tool_start` / `tool_end` |

@@ -115,6 +115,21 @@ Every layer has the same spots from left to right, with names that fit the layer
 | using an outside tool           | any MCP tool (Gmail, Notion, ...)      | Trading branch / Visitors' vine / River gate |
 | asleep (quiet for 10 minutes)   |                                       | Roost / Hammock / Burrow             |
 
+### Helpers (subagents)
+
+When Claude Code starts subagents, each one follows the agent that started it
+as a small copy of its animal (or a small fry in the fish tank). Up to three
+are drawn, the ones that need you first; any more show as **+N** on the
+agent's name tag. The agent's details list every helper and what it is doing,
+and on the display page its card says "3 helpers · 1 needs you". Helpers'
+tokens are counted with the main session. Claude Code does not say which
+subagent started a nested subagent, so those all follow the main session.
+
+This works with hooks you already installed. Run `python3 install_hooks.py`
+again to also get the `SubagentStart` hook, so a helper appears the moment it
+starts instead of at its first tool call. Your own scripts can do the same
+with `Agent("name", parent=other_agent)` (or `parent_id` in an event).
+
 ## Other kinds of agents
 
 Each brand shows up as its own family of animals (see the top of this page).
