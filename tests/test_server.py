@@ -3,6 +3,7 @@
 Run them with:  python3 -m unittest discover tests
 """
 
+import contextlib
 import io
 import json
 import os
@@ -462,3 +463,35 @@ class BackgroundThreadTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OpenServerTests(unittest.TestCase):
+    """Seen live: with the port taken, the autostarted server exited, launchd
+    restarted it 10s later, and the log grew by 54,000 'port in use' lines."""
+
+    def test_a_taken_port_waits_when_asked(self):
+        tries, naps = [], []
+
+        def make():
+            tries.append(1)
+            if len(tries) < 3:
+                raise OSError(48, "Address already in use")
+            return "server"
+
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(server.open_server(make, wait=True, sleep=naps.append, every=5), "server")
+        self.assertEqual(naps, [5, 5])
+        self.assertEqual(out.getvalue().count("in use"), 1)  # said once, not every try
+
+    def test_a_taken_port_still_fails_when_run_by_hand(self):
+        def make():
+            raise OSError(48, "Address already in use")
+        with self.assertRaises(OSError):
+            server.open_server(make, wait=False, sleep=lambda s: self.fail("should not wait"))
+
+
+class AutostartPlistTests(unittest.TestCase):
+    def test_the_server_is_told_to_wait_for_its_port(self):
+        import autostart
+        env = autostart.launch_agent("server")["EnvironmentVariables"]
+        self.assertEqual(env["WEBGENTZ_WAIT_FOR_PORT"], "1")

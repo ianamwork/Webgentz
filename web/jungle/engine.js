@@ -4,8 +4,9 @@
 // real-time clock.
 import { autoHour, clock, el } from './format.js';
 import { S, closeHudPopups } from './state.js';
-import { activeAgents, shortName, toEngineAgent, worldEngine } from './agents.js';
+import { activeAgents, helpersOf, shortName, toEngineAgent, worldEngine } from './agents.js';
 import { fadeLegendOver, renderLegend } from './legend.js';
+import { HELPERS_DRAWN } from './helpers.js';
 import { postOpen } from './api.js';
 import { setShown } from './motion.js';
 import { render, renderAgentSheet, renderBank, renderBankTip, renderBoardTip, renderHoverCard, renderQuestLog, renderSettingsPop, renderTheme } from './render.js';
@@ -127,37 +128,63 @@ export function startLabels() {
     const positions = world.positions();
     const agents = activeAgents();
     const seen = new Set();
+    const placed = [];   // chips already placed this tick, so later ones can step around them
 
-    for (const a of agents) {
+    for (const a of agents.slice().sort((p, q) => (p.started || 0) - (q.started || 0))) {
       seen.add(a.id);
       let chip = chips.get(a.id);
       if (!chip) {
         chip = document.createElement('span');
         chip.className = 'canvas-name-chip';
+        chip.addEventListener('click', () => window.openAgent && window.openAgent(chip.dataset.id));
         container.appendChild(chip);
         chips.set(a.id, chip);
       }
+      chip.dataset.id = a.id;
       chip.hidden = !S.showNames;
-
-      const pos = positions[a.id];
-      if (pos && canvas.offsetWidth) {
-        const x = canvas.offsetLeft + pos.x * canvas.offsetWidth;
-        // Sit just above the creature's status marker. Engines that only
-        // give the feet get room for the tallest sprite.
-        const scale = canvas.offsetHeight / 432;  // both worlds are 576×432
-        const y = pos.top != null ? canvas.offsetTop + pos.top * canvas.offsetHeight
-          : canvas.offsetTop + pos.y * canvas.offsetHeight - Math.ceil(20 * scale) - 5;
-        chip.style.transform = 'translate(calc(' + x + 'px - 50%), calc(' + y + 'px - 100%))';
-      }
 
       // The agent's own name (without its id suffix): the project folder is
       // wrong for agents reported from somewhere else, like the API proxy.
       const text = (shortName(a.name) || a.project || '').slice(0, 18);
-      if (chip.textContent !== text) chip.textContent = text;
+      // Helpers past the few drawn behind the agent show as "+N" here.
+      const more = Math.max(0, helpersOf(a.id).length - HELPERS_DRAWN);
+      const key = text + '|' + more;
+      if (chip.dataset.text !== key) {
+        chip.dataset.text = key;
+        chip.textContent = text;
+        if (more) {
+          const b = document.createElement('b');
+          b.className = 'chip-helpers';
+          b.textContent = '+' + more;
+          b.title = more + ' more helper' + (more === 1 ? '' : 's');
+          chip.appendChild(b);
+        }
+      }
       chip.dataset.status = a.status || '';
+      chip.classList.toggle('selected', S.selectedId === a.id);
       // a dot in the creature's colour ties the label to its animal
       const dot = (S.customs[a.id] && S.customs[a.id].color) || a.creature_color || '';
       if (chip.dataset.dot !== dot) { chip.dataset.dot = dot; chip.style.setProperty('--dot', dot || 'transparent'); }
+
+      const pos = positions[a.id];
+      if (pos && canvas.offsetWidth && !chip.hidden) {
+        const x = canvas.offsetLeft + pos.x * canvas.offsetWidth;
+        // Sit just above the creature's status marker. Engines that only
+        // give the feet get room for the tallest sprite.
+        const scale = canvas.offsetHeight / 432;  // both worlds are 576×432
+        const bottom = pos.top != null ? canvas.offsetTop + pos.top * canvas.offsetHeight
+          : canvas.offsetTop + pos.y * canvas.offsetHeight - Math.ceil(20 * scale) - 5;
+        const w = chip.offsetWidth, h = chip.offsetHeight;
+        const box = { l: x - w / 2, r: x + w / 2, t: bottom - h, b: bottom };
+        // Agents standing close together: lift this chip above the ones in the way.
+        for (let n = 0; n < 6; n++) {
+          const hit = placed.find(o => box.l < o.r && box.r > o.l && box.t < o.b && box.b > o.t);
+          if (!hit) break;
+          box.b = hit.t - 2; box.t = box.b - h;
+        }
+        placed.push(box);
+        chip.style.transform = 'translate(' + box.l + 'px, ' + box.t + 'px)';
+      }
     }
 
     for (const [id, chip] of chips) {

@@ -2,6 +2,7 @@
 import { LAYER_LABEL, PROVIDER_INFO, TANK_LAYER_LABEL, STATUS_ICON, STATUS_LABEL, STATUS_ORDER, TOOL_MAP } from './constants.js';
 import { esc, statusStyle } from './format.js';
 import { S } from './state.js';
+import { helpersToDraw, splitHelpers } from './helpers.js';
 
 // A neutral hairline badge with a small square in the brand's colour, so
 // brand colours never compete with status colours. Takes the agent (the
@@ -69,8 +70,15 @@ export function openLabel(a) {
   return '';
 }
 
+// The live agents shown on their own. Helpers (subagents) are left out: they
+// travel with their parent (see helpers.js and helpersOf).
 export function activeAgents() {
-  return [...S.agents.values()].filter(a => a.status !== 'gone' && a.status !== 'sleeping');
+  return splitHelpers([...S.agents.values()]).tops;
+}
+
+// The live helpers of one agent, oldest first.
+export function helpersOf(id) {
+  return splitHelpers([...S.agents.values()]).byParent.get(id) || [];
 }
 
 export function sortedAgents() {
@@ -102,5 +110,6 @@ export function toEngineAgent(a) {
     done: a.done, answer: a.answer,
     tokens: a.tokens || {}, cost_usd: a.cost_usd, tool_counts: tools, recent,
     color: custom && custom.color || null,
+    helpers: helpersToDraw(helpersOf(a.id)),
   };
 }
