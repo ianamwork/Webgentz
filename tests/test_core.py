@@ -7,6 +7,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -525,3 +526,77 @@ class HelperAgentTests(unittest.TestCase):
         for bad in (["x"], "", "kid", True):
             with self.assertRaises(EventError):
                 normalize_event(standard("start", session="kid", parent_id=bad))
+
+
+class AskTests(unittest.TestCase):
+    """A question the sender waits on, answerable from the page (`ask`)."""
+
+    def setUp(self):
+        self.world = World(layers=LayerConfig(data={}), pricing=Pricing(table={}))
+
+    def ask(self, ask_id="q1", wait=60, now=T0):
+        return self.world.apply(normalize_event(cc("PermissionRequest", tool_name="Bash",
+                                                   tool_input={"command": "npm test"},
+                                                   ask={"id": ask_id, "wait": wait}), now=now))[0]
+
+    def test_permission_request_is_needs_you_with_the_command(self):
+        e = normalize_event(cc("PermissionRequest", tool_name="Bash", tool_input={"command": "npm test"}))
+        self.assertEqual((e["event"], e["message"]), ("needs_you", "Wants to use Bash: npm test"))
+        self.assertNotIn("ask", e)   # only when the sender will wait for an answer
+
+    def test_bad_asks_get_a_clear_error(self):
+        for bad in ("q", {"wait": 5}, {"id": ""}, {"id": "q", "wait": 0}, {"id": "q", "wait": "soon"}):
+            with self.assertRaises(EventError):
+                normalize_event(standard("needs_you", ask=bad))
+        self.assertEqual(normalize_event(standard("needs_you", ask={"id": "q", "wait": 9999}))["ask"]["wait"], 600)
+
+    def test_an_open_question_can_be_answered_once(self):
+        agent = self.ask()
+        self.assertEqual(agent["ask"]["text"], "Wants to use Bash: npm test")
+        self.assertIsNone(self.world.answered("s1", "other-question", True, now=T0 + 1))
+        moved = self.world.answered("s1", "q1", True, now=T0 + 1)
+        self.assertEqual((moved["status"], moved["ask"]), ("working", None))
+        self.assertIsNone(self.world.answered("s1", "q1", True, now=T0 + 2))
+
+    def test_a_question_expires_when_the_sender_stops_waiting(self):
+        self.ask(wait=30)
+        self.assertIsNone(self.world.view(self.world.agents["s1"], now=T0 + 31)["ask"])
+        self.assertIsNone(self.world.answered("s1", "q1", True, now=T0 + 31))
+
+    def test_claude_codes_later_notification_keeps_the_question(self):
+        self.ask()
+        self.world.apply(normalize_event(cc("Notification", message="Claude needs your permission to use Bash"), now=T0 + 6))
+        self.assertEqual(self.world.view(self.world.agents["s1"], now=T0 + 7)["ask"]["id"], "q1")
+
+    def test_answering_in_the_terminal_clears_the_question(self):
+        self.ask()
+        self.world.apply(normalize_event(cc("PreToolUse", tool_name="Bash"), now=T0 + 3))
+        self.assertIsNone(self.world.agents["s1"]["ask"])
+
+
+class AnswersTests(unittest.TestCase):
+    def test_an_answer_given_before_or_during_the_wait_is_received(self):
+        from webgentz_core import Answers
+        answers = Answers()
+        answers.give("early", {"allow": True})
+        self.assertEqual(answers.wait("early", 0.1), {"allow": True})
+        self.assertIsNone(answers.wait("early", 0.05))   # each answer is handed over once
+        threading.Timer(0.05, answers.give, ("late", {"allow": False})).start()
+        self.assertEqual(answers.wait("late", 2), {"allow": False})
+        self.assertIsNone(answers.wait("never", 0.05))
+
+
+class InstallHooksTests(unittest.TestCase):
+    def test_answer_from_jungle_is_opt_in(self):
+        from install_hooks import add_ours, remove_ours
+        settings = {}
+        add_ours(settings)
+        self.assertNotIn("PermissionRequest", settings["hooks"])
+        add_ours(settings, 45)
+        asking = settings["hooks"]["PermissionRequest"][0]["hooks"][0]
+        self.assertTrue(asking["command"].endswith("--wait 45"))
+        self.assertGreater(asking["timeout"], 45)
+        add_ours(settings)   # installing again without the flag turns it off
+        self.assertNotIn("PermissionRequest", settings["hooks"])
+        remove_ours(settings)
+        self.assertEqual(settings, {})

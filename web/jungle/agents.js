@@ -76,6 +76,12 @@ export function activeAgents() {
   return splitHelpers([...S.agents.values()]).tops;
 }
 
+// Every agent still around, helpers included: a helper asking permission is
+// waiting on you as much as its parent.
+export function liveAgents() {
+  return [...S.agents.values()].filter(a => a.status !== 'gone');
+}
+
 // The live helpers of one agent, oldest first.
 export function helpersOf(id) {
   return splitHelpers([...S.agents.values()]).byParent.get(id) || [];

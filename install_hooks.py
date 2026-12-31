@@ -7,6 +7,14 @@ next to the file before anything changes.
     python3 install_hooks.py              # add the hook to ~/.claude/settings.json
     python3 install_hooks.py --dry-run    # show what would change, change nothing
     python3 install_hooks.py --uninstall  # remove the Webgentz hook again
+    python3 install_hooks.py --answer-from-jungle      # also answer permission questions
+                                                       # (Allow / Deny) from the jungle page
+
+With --answer-from-jungle, when Claude Code wants permission to run something,
+the agent's panel in the jungle shows Allow and Deny buttons. Claude Code waits
+up to --wait seconds (default 60) for your answer there; if you don't answer,
+or the jungle isn't running, it asks in the terminal as it always has.
+Running the installer again without the flag turns it back off.
 """
 
 import argparse
@@ -43,7 +51,7 @@ def remove_ours(settings):
         settings.pop("hooks", None)
 
 
-def add_ours(settings):
+def add_ours(settings, answer_wait=0):
     remove_ours(settings)  # never add twice
     hooks = settings.setdefault("hooks", {})
     command = {"type": "command", "command": hook_command(), "timeout": 5}
@@ -51,6 +59,11 @@ def add_ours(settings):
         hooks.setdefault(event, []).append({"matcher": "*", "hooks": [command]})
     for event in EVENTS_WITHOUT_TOOLS:
         hooks.setdefault(event, []).append({"hooks": [command]})
+    if answer_wait > 0:
+        # The hook waits for your answer on the page, so give it time to.
+        asking = {"type": "command", "command": f"{hook_command()} --wait {int(answer_wait)}",
+                  "timeout": int(answer_wait) + 10}
+        hooks.setdefault("PermissionRequest", []).append({"matcher": "*", "hooks": [asking]})
 
 
 def main():
@@ -59,6 +72,10 @@ def main():
                         help="settings file to edit (default: ~/.claude/settings.json)")
     parser.add_argument("--dry-run", action="store_true", help="print the result without saving")
     parser.add_argument("--uninstall", action="store_true", help="remove the Webgentz hook")
+    parser.add_argument("--answer-from-jungle", action="store_true",
+                        help="answer Claude Code's permission questions from the jungle page")
+    parser.add_argument("--wait", type=int, default=60,
+                        help="with --answer-from-jungle: seconds to wait for your answer (default 60)")
     args = parser.parse_args()
 
     path = Path(args.settings).expanduser()
@@ -72,7 +89,7 @@ def main():
     if args.uninstall:
         remove_ours(settings)
     else:
-        add_ours(settings)
+        add_ours(settings, max(1, min(args.wait, 590)) if args.answer_from_jungle else 0)
 
     result = json.dumps(settings, indent=2) + "\n"
     if args.dry_run:

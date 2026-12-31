@@ -164,6 +164,79 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(len(shown), 2)
 
 
+class AnswerFromJungleTests(unittest.TestCase):
+    """Allow / Deny on the page reaches the Claude Code hook that is waiting."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+
+    def run_hook(self, session, answer_body, wait=5):
+        """Run the real hook script for a permission request while the 'page' answers."""
+        import subprocess
+        hook = str(Path(__file__).resolve().parent.parent / "webgentz_hook.py")
+        payload = {"session_id": session, "hook_event_name": "PermissionRequest", "cwd": "/code/app",
+                   "tool_name": "Bash", "tool_input": {"command": "rm -rf build"},
+                   "permission_suggestions": [{"type": "addRules", "behavior": "allow", "destination": "localSettings",
+                                               "rules": [{"toolName": "Bash", "ruleContent": "rm -rf build"}]}]}
+        env = {**os.environ, "WEBGENTZ_URL": self.base}
+        env.pop("WEBGENTZ_TOKEN", None)
+        proc = subprocess.Popen([sys.executable, hook, "--wait", str(wait)], stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, text=True, env=env)
+        proc.stdin.write(json.dumps(payload))
+        proc.stdin.close()
+        ask = None
+        for _ in range(100):   # wait for the question to show up on the page
+            agent = next((a for a in server.world.snapshot() if a["id"] == session), None)
+            if agent and agent.get("ask"):
+                ask = agent["ask"]
+                break
+            time.sleep(0.05)
+        self.assertIsNotNone(ask, "the question never reached the page")
+        self.assertEqual(agent["status"], "needs_you")
+        self.assertEqual(ask["text"], "Wants to use Bash: rm -rf build")
+        self.assertTrue(ask["can_always"])
+        if answer_body is not None:
+            status, body = server.answer_agent({"id": session, "ask_id": ask["id"], **answer_body})
+            self.assertEqual(status, 200, body)
+        out = proc.stdout.read()
+        proc.wait(timeout=wait + 5)
+        return json.loads(out) if out.strip() else None, ask
+
+    def test_allow_from_the_page(self):
+        out, _ = self.run_hook("ask-allow", {"allow": True})
+        self.assertEqual(out["hookSpecificOutput"]["decision"], {"behavior": "allow"})
+        agent = next(a for a in server.world.snapshot() if a["id"] == "ask-allow")
+        self.assertEqual((agent["status"], agent["ask"]), ("working", None))
+
+    def test_allow_always_passes_claude_codes_suggested_rule_back(self):
+        out, _ = self.run_hook("ask-always", {"allow": True, "always": True})
+        rules = out["hookSpecificOutput"]["decision"]["updatedPermissions"]
+        self.assertEqual(rules[0]["rules"][0]["ruleContent"], "rm -rf build")
+
+    def test_deny_with_a_message(self):
+        out, _ = self.run_hook("ask-deny", {"allow": False, "message": "use make clean instead"})
+        self.assertEqual(out["hookSpecificOutput"]["decision"],
+                         {"behavior": "deny", "message": "use make clean instead"})
+
+    def test_no_answer_leaves_it_to_the_terminal(self):
+        out, ask = self.run_hook("ask-none", None, wait=1)
+        self.assertIsNone(out)
+        status, _ = server.answer_agent({"id": "ask-none", "ask_id": ask["id"], "allow": True})
+        self.assertEqual(status, 409)   # too late: the terminal is asking now
+
+    def test_answer_needs_the_right_shape(self):
+        self.assertEqual(server.answer_agent({"id": "x"})[0], 400)
+        self.assertEqual(server.answer_agent({"id": "nobody", "ask_id": "q", "allow": True})[0], 409)
+
+
 class TokenTests(unittest.TestCase):
     """With WEBGENTZ_TOKEN set, events, the API and the stream need the token."""
 

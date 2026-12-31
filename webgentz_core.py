@@ -26,6 +26,7 @@ ALIASES = {
     "PreToolUse": "tool_start",
     "PostToolUse": "tool_end",
     "Notification": "needs_you",
+    "PermissionRequest": "needs_you",   # only sent when "answer from the jungle" is installed
     "Stop": "done",
     "SubagentStop": "helper_done",
     "SubagentStart": "start",
@@ -155,6 +156,22 @@ def location_for_tool(tool):
 
 # ---------------------------------------------------------------- event format
 
+# The longest a sender may say it will wait for an answer (see `ask` in EVENTS.md).
+ASK_MAX_WAIT_SECONDS = 600
+
+
+def clean_ask(ask):
+    """Check an event's `ask`: a question the sender is waiting to have
+    answered from the page, such as Claude Code asking to run a command."""
+    if not isinstance(ask, dict) or not isinstance(ask.get("id"), str) or not ask["id"].strip():
+        raise EventError("'ask' must be an object with an 'id' string, e.g. {\"id\": \"7f3a\", \"wait\": 60}")
+    wait = ask.get("wait", 60)
+    if not isinstance(wait, (int, float)) or isinstance(wait, bool) or wait <= 0:
+        raise EventError("'ask.wait' must be a number of seconds above 0")
+    return {"id": ask["id"].strip()[:64], "wait": float(min(wait, ASK_MAX_WAIT_SECONDS)),
+            "can_always": ask.get("can_always") is True}
+
+
 def normalize_event(raw, now=None):
     """Check an incoming event and return it in the standard shape.
 
@@ -221,6 +238,12 @@ def normalize_event(raw, now=None):
         event["prompt"] = short_text(str(raw["prompt"]), 500)
     if raw.get("message"):
         event["message"] = short_text(str(raw["message"]), 300)
+    elif raw.get("hook_event_name") == "PermissionRequest":
+        tool, args = event.get("tool") or "a tool", event.get("tool_input") or {}
+        what = next((args[k] for k in ("command", "file_path", "url", "query", "pattern", "description") if args.get(k)), "")
+        event["message"] = short_text(f"Wants to use {tool}: {what}" if what else f"Wants to use {tool}", 300)
+    if raw.get("ask") is not None:
+        event["ask"] = clean_ask(raw["ask"])
 
     if raw.get("usage") is not None:
         event["usage"] = clean_tokens(raw["usage"], "usage")
@@ -238,6 +261,34 @@ def normalize_event(raw, now=None):
             raise EventError("'cost_usd' must be a number of 0 or more")
         event["cost_usd"] = float(cost)
     return event
+
+
+class Answers:
+    """Answers you give on the page to questions agents are waiting on.
+
+    The agent's hook asks for its answer with a long wait (GET /api/answer)
+    while the page posts it (POST /api/answer), so the two meet here."""
+
+    KEEP_SECONDS = ASK_MAX_WAIT_SECONDS
+
+    def __init__(self):
+        self.cond = threading.Condition()
+        self.given = {}   # ask id -> (time, answer)
+
+    def give(self, ask_id, answer, now=None):
+        now = now if now is not None else time.time()
+        with self.cond:
+            for old in [k for k, (t, _) in self.given.items() if now - t > self.KEEP_SECONDS]:
+                del self.given[old]
+            self.given[ask_id] = (now, answer)
+            self.cond.notify_all()
+
+    def wait(self, ask_id, timeout):
+        """The answer to `ask_id`, waiting up to `timeout` seconds; None if none came."""
+        with self.cond:
+            self.cond.wait_for(lambda: ask_id in self.given, timeout)
+            got = self.given.pop(ask_id, None)
+            return got[1] if got else None
 
 
 # ---------------------------------------------------------------- tokens from transcripts
@@ -636,6 +687,7 @@ class World:
             "recent": [],
             "open": None,          # where clicking the agent takes you
             "answer": "",          # its last answer, once a task is done
+            "ask": None,           # a question you can answer from the page, while its sender waits
             "task_started": None,
             "finished_at": None,
             "last_prompt": "",
@@ -665,6 +717,8 @@ class World:
             if event.get("open"):
                 agent["open"] = {**(agent["open"] or {}), **event["open"]}
 
+            if name != "needs_you":
+                agent["ask"] = None   # it moved on, so any question was answered somewhere
             line = self._move(agent, event, name)
             change = self._count(agent, event, name)
             self._dress(agent)
@@ -723,6 +777,15 @@ class World:
             return f"Finished {event.get('tool') or 'tool'}"
         if name == "needs_you":
             message = short_text(event.get("message"), 70) or "Needs your attention"
+            if event.get("ask"):
+                ask = event["ask"]
+                agent["ask"] = {"id": ask["id"], "tool": event.get("tool") or "", "can_always": ask["can_always"],
+                                "text": short_text(event.get("message"), 300) or message,
+                                "until": event["received"] + ask["wait"]}
+            elif self.open_ask(agent, event["received"]):
+                # Claude Code's own "needs your permission" note for the same
+                # request comes a few seconds later; keep the answerable one.
+                return message
             agent.update(status="needs_you", location="townhall", activity="waiting for you", detail=message, tool_running=False)
             return message
         if name == "done":
@@ -797,6 +860,8 @@ class World:
         now = now if now is not None else time.time()
         view = dict(agent)
         view["recent"] = list(agent["recent"])
+        ask = self.open_ask(agent, now)
+        view["ask"] = dict(ask) if ask else None
         quiet = now - agent["last_seen"]
         if agent["status"] == "working" and quiet > STUCK_AFTER_SECONDS:
             view["status"] = "stuck"
@@ -804,6 +869,31 @@ class World:
         elif agent["status"] == "idle" and quiet > SLEEP_AFTER_SECONDS:
             view.update(status="sleeping", location="houses", activity="asleep")
         return view
+
+    @staticmethod
+    def open_ask(agent, now):
+        """The agent's question that can still be answered from the page, or None."""
+        ask = agent.get("ask")
+        return ask if ask and ask["until"] > now and agent["status"] == "needs_you" else None
+
+    def answered(self, agent_id, ask_id, allow, now=None):
+        """You answered the agent's question from the page. Returns the agent,
+        or None when that question is no longer waiting for an answer."""
+        now = now if now is not None else time.time()
+        with self.lock:
+            agent = self.agents.get(agent_id)
+            ask = agent and self.open_ask(agent, now)
+            if not ask or ask["id"] != ask_id:
+                return None
+            agent["ask"] = None
+            if allow:
+                agent.update(status="working", activity="back to work", detail=short_text(ask["text"], 70))
+            else:
+                agent.update(status="working", activity="told no", detail="You said no: " + short_text(ask["text"], 60))
+            agent["recent"].append({"time": now, "kind": "you", "text": ("Allowed: " if allow else "Denied: ") + ask["text"]})
+            del agent["recent"][:-RECENT_EVENTS]
+            agent["last_seen"] = now
+            return self.view(agent, now)
 
     def approval_text(self, agent_id, approved, fallback_name=None):
         """The note recorded when you press Approve or Deny for an agent, e.g.

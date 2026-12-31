@@ -26,7 +26,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from memory import ObsidianMemory
-from webgentz_core import BrandConfig, EventError, LayerConfig, Pricing, World, normalize_event
+from webgentz_core import ASK_MAX_WAIT_SECONDS, Answers, BrandConfig, EventError, LayerConfig, Pricing, World, normalize_event
 
 _cloud_port = os.environ.get("PORT")  # set by Fly.io, Railway, Render, etc.
 HOST = os.environ.get("WEBGENTZ_HOST", "0.0.0.0" if _cloud_port else "127.0.0.1")
@@ -583,6 +583,7 @@ class Broadcaster:
 store = Store(DB_PATH)
 world = World(layers=LayerConfig(CONFIG_PATH), pricing=Pricing(PRICING_PATH), brands=BrandConfig(BRANDS_PATH))
 broadcaster = Broadcaster()
+answers = Answers()
 notifier = Notifier(NOTIFY)
 memory = ObsidianMemory(MEMORY_PATH)
 
@@ -593,6 +594,26 @@ CONTENT_TYPES = {
     ".png": "image/png",
     ".svg": "image/svg+xml",
 }
+
+
+def answer_agent(body):
+    """You pressed Allow or Deny in an agent's panel: hand the answer to the
+    hook that is waiting for it, and show the agent moving on."""
+    if not isinstance(body, dict) or not isinstance(body.get("id"), str) \
+            or not isinstance(body.get("ask_id"), str) or not isinstance(body.get("allow"), bool):
+        return 400, {"error": "send {\"id\": \"<agent id>\", \"ask_id\": \"<question id>\", \"allow\": true}"}
+    allow = body["allow"]
+    message = body.get("message") if isinstance(body.get("message"), str) else ""
+    note_text = world.approval_text(body["id"], allow)
+    agent = world.answered(body["id"], body["ask_id"], allow)
+    if agent is None:
+        return 409, {"error": "That question is no longer waiting. It may have been answered in the terminal."}
+    answers.give(body["ask_id"], {"allow": allow, "always": allow and body.get("always") is True,
+                                  "message": message.strip()[:500]})
+    broadcaster.send({"type": "agent", "agent": agent})
+    note = store.add_note(note_text[:500], "you")
+    broadcaster.send({"type": "note", "note": note})
+    return 200, {"ok": True}
 
 
 def ingest(raw):
@@ -709,7 +730,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
-        if path not in ("/event", "/api/open", "/api/close", "/api/dismiss", "/api/spawn", "/api/note"):
+        if path not in ("/event", "/api/open", "/api/close", "/api/dismiss", "/api/spawn", "/api/note", "/api/answer"):
             return self._json(404, {"error": "not found"})
         if not self._authorized():
             return self._unauthorized()
@@ -739,6 +760,8 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(body, dict) or not isinstance(body.get("id"), str):
                 return self._json(400, {"error": "send {\"id\": \"<agent id>\"}"})
             return self._json(*dismiss_agent(body["id"]))
+        if path == "/api/answer":
+            return self._json(*answer_agent(body))
         if path == "/api/spawn":
             if not isinstance(body, dict) or not isinstance(body.get("cwd"), str):
                 return self._json(400, {"error": "send {\"cwd\": \"/path/to/project\"}"})
@@ -788,6 +811,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._unauthorized()
         if url.path == "/api/state":
             return self._json(200, {"agents": world.snapshot(), "now": time.time()})
+        if url.path == "/api/answer":
+            # The Claude Code hook waits here for you to answer on the page.
+            ask_id = (query.get("ask") or [""])[0]
+            if not ask_id:
+                return self._json(400, {"error": "send ?ask=<question id>&wait=<seconds>"})
+            wait = self._number(query, "wait", 60, 1, ASK_MAX_WAIT_SECONDS)
+            return self._json(200, {"answer": answers.wait(ask_id[:64], wait)})
         if url.path == "/api/daily":
             days = self._number(query, "days", 14, 1, 366)
             return self._json(200, {"days": days, "rows": store.daily(days)})
