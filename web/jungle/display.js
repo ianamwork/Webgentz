@@ -11,6 +11,7 @@ import { S } from './state.js';
 import { morph } from './morph.js';
 import { activeAgents, av, shortName } from './agents.js';
 import { applyTheme, setWorldInset } from './engine.js';
+import { B, briefCardHTML, loadBriefing, speak, stopSpeaking } from './briefing.js';
 import { boardAgents, boardCounts, boardLayout, inHourRange, parseDisplayOptions } from './display-logic.js';
 
 export const display = parseDisplayOptions(location.search);
@@ -37,6 +38,19 @@ export function startDisplay() {
   layout();
   if (window.ResizeObserver) new ResizeObserver(layout).observe(stage);
   else window.addEventListener('resize', layout);
+
+  // The morning briefing card: tap it to hear it read aloud (a tap is the
+  // only way a browser lets the page speak). Taps on it do not swap worlds.
+  board.addEventListener('pointerdown', function(e) {
+    if (e.target.closest && e.target.closest('.db-brief')) e.stopPropagation();
+  });
+  board.addEventListener('click', function(e) {
+    if (!(e.target.closest && e.target.closest('.db-brief')) || !B.data) return;
+    if (B.speaking) stopSpeaking(); else speak(B.data.speech, renderBoard);
+    renderBoard();
+  });
+  refreshBriefing();
+  setInterval(refreshBriefing, 3 * 60 * 1000);
 
   renderBoard();
   setInterval(renderBoard, 1000);   // clock and "for 3m 12s" timers
@@ -81,6 +95,19 @@ export function displayStreamState(state) {
   renderBoard();
 }
 
+function briefingTime() {
+  const d = new Date();
+  return inHourRange(d.getHours() + d.getMinutes() / 60, display.brief);
+}
+
+function refreshBriefing() {
+  if (!display.brief || !briefingTime() || new URLSearchParams(location.search).has('demo')) {
+    if (B.data) { B.data = null; renderBoard(); }
+    return;
+  }
+  loadBriefing(false).then(renderBoard);
+}
+
 function layout() {
   const stage = el('stage');
   const L = boardLayout(stage.clientWidth, stage.clientHeight);
@@ -116,6 +143,7 @@ export function renderBoard() {
       '<div class="db-date">' + esc(date) + '</div>' +
       '<div class="db-headline">' + headline + '</div>' +
     '</header>' +
+    (B.data && briefingTime() ? briefCardHTML(B.data) : '') +
     '<ol class="db-list">' +
       list.map(card).join('') +
       (list.length ? '' : '<li class="db-empty" data-key="empty">When an agent starts working it walks onto the tree and shows up here.</li>') +

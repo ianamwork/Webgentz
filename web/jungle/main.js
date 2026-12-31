@@ -11,6 +11,7 @@ import { closeLedger, closeModals, closeSheet, toggleFocusMode } from './actions
 import { activeAgents } from './agents.js';
 import { playDone, playNeedsYou } from './sounds.js';
 import { display, displayStreamState, renderBoard, startDisplay } from './display.js';
+import { B, closeBriefing, maybeAutoOpen } from './briefing.js';
 
 // ===== Stream state + tab title + urgent veil =============================
 
@@ -183,6 +184,7 @@ document.addEventListener('keydown', function(e) {
     }
   }
   if (e.key !== 'Escape') return;
+  if (B.open) { closeBriefing(); return; }
   if (S.focusMode) { toggleFocusMode(); return; }
   if (S.selectedId) { closeSheet(); return; }
   if (S.questsOpen || S.bankOpen) { closeModals(); return; }
@@ -217,6 +219,7 @@ function init() {
   loadHistory();
   loadBoardNotes();
   render();
+  if (!display.on) maybeAutoOpen();
 }
 
 if (document.readyState === 'loading') {

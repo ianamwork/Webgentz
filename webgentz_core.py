@@ -6,6 +6,7 @@ Everything here is plain Python so it can be tested on its own (see tests/).
     World              turns events into "where is each agent and what is it doing"
     TranscriptReader   adds up token usage from Claude Code transcript files
     Pricing            turns token counts into dollars
+    build_briefing()   the morning briefing: what needs you, what finished, spend
 """
 
 import glob
@@ -741,3 +742,200 @@ class World:
                         if a["status"] == "gone" and now - a["last_seen"] > FORGET_GONE_AFTER_SECONDS]:
                 del self.agents[sid]
             return [self.view(a, now) for a in self.agents.values()]
+
+
+# ---------------------------------------------------------------- the morning briefing
+
+def _project_of(cwd, fallback=""):
+    return os.path.basename((cwd or "").rstrip("/")) or fallback
+
+
+def _count_words(n, one, many=None):
+    words = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
+    word = words[n] if 0 <= n < len(words) else str(n)
+    return f"{word} {one if n == 1 else (many or one + 's')}"
+
+
+def _join(parts):
+    parts = [p for p in parts if p]
+    if len(parts) <= 1:
+        return "".join(parts)
+    return ", ".join(parts[:-1]) + " and " + parts[-1]
+
+
+def _first_sentence(text, limit=140):
+    """The opening of an agent's answer, cut at a sentence end when one is near."""
+    text = re.sub(r"(?m)^\s*#+ .*$", "", text or "")   # drop Markdown headings
+    text = re.sub(r"[#*`>_]+", "", text)               # and other Markdown marks
+    text = " ".join(text.split())
+    if not text:
+        return ""
+    m = re.search(r"(.{20,%d}?[.!?])(\s|$)" % limit, text)
+    if m:
+        return m.group(1)
+    return short_text(text, limit)
+
+
+def _money(value):
+    if value < 0.01:
+        return "under a cent"
+    if value < 1:
+        return f"{round(value * 100)} cents"
+    return f"${value:,.2f}"
+
+
+def build_briefing(agents, events, daily_rows=(), notes=(), now=None, since=None,
+                   local_hour=None, today=None, yesterday=None, name=None):
+    """The morning briefing: what needs you, what finished while you were away,
+    what is still running, what you have been working on, and what it cost.
+
+    agents      World.snapshot() (the live view)
+    events      raw stored events from the last day or so, oldest first
+    daily_rows  Store.daily() rows (day, session_id, cost_usd, ...)
+    notes       Quest Board notes ({received, author, text})
+    since       start of the "while you were away" window (a Unix time)
+    local_hour  the hour on the person's clock, for "Good morning"
+    today, yesterday  "YYYY-MM-DD" day keys matching daily_rows
+
+    Returns a dict with plain-language `headline` and `paragraphs` for the
+    page, `items` for buttons (each names an agent id), and `speech`, the same
+    words in one string for reading aloud. No I/O, so it is easy to test.
+    """
+    now = time.time() if now is None else now
+    since = now - 12 * 3600 if since is None else since
+    hour = time.localtime(now).tm_hour if local_hour is None else local_hour
+    agents = [a for a in agents if not a.get("helper_type")]
+    by_id = {a["id"]: a for a in agents}
+
+    def label_for(session_id, evt=None):
+        a = by_id.get(session_id)
+        if a:
+            return a.get("project") or a.get("name") or session_id[:8]
+        evt = evt or {}
+        return _project_of(evt.get("cwd"), evt.get("name") or session_id[:8])
+
+    # Needs you, oldest wait first.
+    needs = sorted((a for a in agents if a.get("status") in ("needs_you", "stuck")),
+                   key=lambda a: a.get("last_seen") or 0)
+    needs_items = [{"id": a["id"], "name": label_for(a["id"]), "status": a["status"],
+                    "text": (a.get("detail") or "waiting for your OK") if a["status"] == "needs_you"
+                    else "has gone quiet and may be stuck",
+                    "since": a.get("last_seen")} for a in needs]
+
+    # Finished while you were away: the last finished task of each run, with the
+    # order that started it. Helpers (subagents) are part of their parent's job.
+    last_prompt, finished, helper_ids = {}, {}, set()
+    for evt in events:
+        sid = evt.get("session_id")
+        if not sid or evt.get("helper_type"):
+            helper_ids.add(sid)
+            continue
+        if evt.get("event") == "prompt":
+            last_prompt[sid] = (evt.get("prompt") or "", evt.get("received") or 0)
+        elif evt.get("event") == "done" and (evt.get("received") or 0) >= since:
+            prompt, started = last_prompt.get(sid, ("", None))
+            answer = evt.get("answer") or (by_id.get(sid) or {}).get("answer") or ""
+            finished[sid] = {"id": sid, "name": label_for(sid, evt), "task": short_text(prompt, 90),
+                             "summary": _first_sentence(answer), "at": evt.get("received"),
+                             "minutes": round((evt["received"] - started) / 60) if started else None}
+    still_needs = {i["id"] for i in needs_items}
+    finished_items = sorted((f for sid, f in finished.items()
+                             if sid not in still_needs and sid not in helper_ids),
+                            key=lambda f: f["at"] or 0, reverse=True)
+
+    working = [a for a in agents if a.get("status") == "working"]
+    working_items = [{"id": a["id"], "name": label_for(a["id"]),
+                      "text": a.get("detail") or a.get("activity") or "working"} for a in working]
+
+    # On your mind: the projects you gave orders in most over the last day,
+    # with your latest ask in each, and notes you left on the Quest Board.
+    asks = {}
+    for evt in events:
+        if evt.get("event") != "prompt" or evt.get("helper_type") or not evt.get("prompt"):
+            continue
+        if (evt.get("received") or 0) < now - 36 * 3600:
+            continue
+        project = label_for(evt["session_id"], evt)
+        entry = asks.setdefault(project, {"project": project, "count": 0, "latest": "", "at": 0})
+        entry["count"] += 1
+        if evt["received"] >= entry["at"]:
+            entry.update(latest=short_text(evt["prompt"], 90), at=evt["received"])
+    mind_items = sorted(asks.values(), key=lambda e: (e["count"], e["at"]), reverse=True)[:3]
+    note_items = [{"text": short_text(n.get("text"), 160), "at": n.get("received")}
+                  for n in notes if (n.get("author") or "you") == "you"
+                  and (n.get("received") or 0) >= now - 36 * 3600][-3:]
+
+    # Spend: yesterday against the week before it, and today so far.
+    per_day = {}
+    for row in daily_rows:
+        per_day[row["day"]] = per_day.get(row["day"], 0.0) + (row.get("cost_usd") or 0.0)
+    spend = {"today": round(per_day.get(today, 0.0), 4) if today else None,
+             "yesterday": round(per_day.get(yesterday, 0.0), 4) if yesterday else None}
+    earlier = [v for d, v in per_day.items() if d not in (today, yesterday)]
+    spend["week_average"] = round(sum(earlier) / len(earlier), 4) if earlier else None
+
+    # ---- the words
+    part = "morning" if 4 <= hour < 12 else "afternoon" if 12 <= hour < 17 else "evening"
+    greeting = f"Good {part}" + (f", {name}." if name else ".")
+
+    bits = []
+    if needs_items:
+        bits.append(f"{_count_words(len(needs_items), 'agent')} need{'s' if len(needs_items) == 1 else ''} you")
+    if finished_items:
+        bits.append(f"{_count_words(len(finished_items), 'job')} finished while you were away")
+    if working_items:
+        bits.append(f"{_count_words(len(working_items), 'agent')} {'is' if len(working_items) == 1 else 'are'} still working")
+    if bits:
+        headline = _join(bits)
+        headline = headline[0].upper() + headline[1:] + "."
+    else:
+        headline = "All quiet. Nothing is waiting on you."
+
+    paragraphs = []
+    if needs_items:
+        first = needs_items[0]
+        line = f"{first['name']} {first['text'].rstrip('.') if first['status'] == 'stuck' else 'is waiting on you: ' + first['text'].rstrip('.')}."
+        if len(needs_items) > 1:
+            line += f" {_join([n['name'] for n in needs_items[1:]])} also need{'s' if len(needs_items) == 2 else ''} a look."
+        paragraphs.append(line)
+    if finished_items:
+        lines = []
+        for f in finished_items[:3]:
+            what = f"finished \u201c{f['task'].rstrip('.')}\u201d" if f["task"] else "finished its job"
+            m = f["minutes"] or 0
+            took = (f" after {m} min" if 2 <= m < 90 else
+                    f" after about {round(m / 60)} hours" if m >= 90 else "")
+            lines.append(f"{f['name']} {what}{took}." + (f" {f['summary']}" if f["summary"] else ""))
+        if len(finished_items) > 3:
+            lines[-1] += f" {_count_words(len(finished_items) - 3, 'more run').capitalize()} finished too."
+        paragraphs.extend(lines)
+    if working_items:
+        names = _join([w["name"] for w in working_items[:3]])
+        line = f"{names} {'is' if len(working_items) == 1 else 'are'} still going"
+        if len(working_items) == 1:
+            line += f" ({working_items[0]['text'].rstrip('.')})"
+        paragraphs.append(line + ".")
+    if mind_items:
+        top = mind_items[0]
+        line = f"You've mostly been in {top['project']}"
+        if len(mind_items) > 1:
+            line += ", with some time in " + _join([m["project"] for m in mind_items[1:]])
+        line += f". Your last ask there was \u201c{top['latest'].rstrip('.')}\u201d."
+        paragraphs.append(line)
+    if note_items:
+        paragraphs.append(f"You left yourself a note: \u201c{note_items[-1]['text'].rstrip('.')}\u201d.")
+    y, avg = spend["yesterday"], spend["week_average"]
+    if y:
+        line = f"Yesterday cost {_money(y)}"
+        if avg and avg > 0:
+            ratio = y / avg
+            line += (", about double your usual day" if ratio >= 1.8 else
+                     ", more than a usual day" if ratio >= 1.2 else
+                     ", lighter than a usual day" if ratio <= 0.6 else ", about a normal day")
+        paragraphs.append(line + ".")
+
+    speech = " ".join([greeting, headline] + paragraphs)
+    return {"generated": now, "since": since, "greeting": greeting, "headline": headline,
+            "paragraphs": paragraphs, "speech": speech, "spend": spend,
+            "items": {"needs_you": needs_items, "finished": finished_items, "working": working_items,
+                      "on_your_mind": mind_items, "notes": note_items}}

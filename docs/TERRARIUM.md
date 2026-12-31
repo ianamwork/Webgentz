@@ -25,6 +25,7 @@ Press **Escape** to go back to the normal page.
 | **Keeps going** | It reconnects by itself when the Mac sleeps or the server restarts. Back after more than two minutes away, it reloads to pick up any new code, and it also reloads once a day at 4 AM. |
 | **Kind to cheap screens** | The whole picture moves by up to 3 pixels every few minutes, so nothing burns in. The mouse pointer hides after 3 seconds. |
 | **Quiet hours** | `&dim=23-7` darkens the screen from 11 PM to 7 AM. It brightens again while an agent needs you. |
+| **Morning briefing** | From 5 AM to noon a card at the top of the board says what needs you, what finished overnight and what you've been working on. Tap it to hear it read aloud. `&brief=6-10` changes the hours, `&brief=off` hides it. |
 | **Sounds** | `&sound=on` plays a chime when an agent needs you and a soft note when one finishes (if the browser allows sound without a tap). |
 
 ## Step 1: let other devices on your Wi-Fi see the server
