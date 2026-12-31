@@ -318,6 +318,9 @@
     }
   }
 
+  // Animals are drawn half again as big as the scenery's pixels, like the jungle,
+  // so they read from across a room.
+  const AS = 1.5, hgt = d => (HGT[speciesOf(d)] || 14) * AS;
   function mount(canvas, opts) {
     canvas.width = W * RS; canvas.height = H * RS;
     const ctx = canvas.getContext("2d"); ctx.imageSmoothingEnabled = false;
@@ -333,6 +336,14 @@
     const bubbles = Array.from({ length: 16 }, (_, i) => ({ x: 512 + rand(i + 800) * 8, y: SAND - rand(i + 810) * (SAND - SURF), v: 18 + rand(i + 820) * 16, p: rand(i + 830) * 6 }));
     // A far-off school of tiny fish, just for life. Not agents: dim, small, behind everything.
     const school = Array.from({ length: 9 }, (_, i) => ({ dx: (i % 3) * 7 + rand(i + 1000) * 3, dy: Math.floor(i / 3) * 5 + rand(i + 1010) * 2 }));
+    // Drifting specks ("marine snow") that make the water feel deep in daylight.
+    const snow = Array.from({ length: 46 }, (_, i) => ({ x: rand(i + 1100) * W, y: rand(i + 1110) * H, v: 2 + rand(i + 1120) * 4, p: rand(i + 1130) * 6.28 }));
+    // A second, bigger school far back, swimming the other way.
+    const school2 = Array.from({ length: 7 }, (_, i) => ({ dx: (i % 4) * 11 + rand(i + 1200) * 4, dy: Math.floor(i / 4) * 7 + rand(i + 1210) * 3 }));
+    // Darker corners, as if you were looking into a lit tank in a room.
+    const vignette = mk();
+    { const v = vignette.getContext("2d"), g = v.createRadialGradient(vignette.width / 2, vignette.height * 0.45, vignette.height * 0.35, vignette.width / 2, vignette.height * 0.45, vignette.width * 0.72);
+      g.addColorStop(0, "rgba(0,10,25,0)"); g.addColorStop(1, "rgba(0,10,25,0.42)"); v.fillStyle = g; v.fillRect(0, 0, vignette.width, vignette.height); }
     const plankton = Array.from({ length: 34 }, (_, i) => ({ x: rand(i + 900) * W, y: 40 + rand(i + 910) * 330, p: rand(i + 920) * 6.28 }));
 
     function compose(h) {
@@ -366,7 +377,7 @@
       else base = [COLS[d.location] ?? COLS.square, DEPTH[d.layer] ?? DEPTH.understory];
       const crowd = [...agents.values()].filter(o => keyOf(o.data) === key).sort((p, q) => (p.data.started || 0) - (q.data.started || 0));
       const i = Math.max(0, crowd.indexOf(a));
-      const gap = 30 + kidRoom(crowd), dx = i === 0 ? 0 : (i % 2 ? -1 : 1) * Math.ceil(i / 2) * gap, dy = i === 0 ? 0 : (i % 3 - 1) * 8;
+      const gap = 42 + kidRoom(crowd), dx = i === 0 ? 0 : (i % 2 ? -1 : 1) * Math.ceil(i / 2) * gap, dy = i === 0 ? 0 : (i % 3 - 1) * 8;
       return clampSpot(base[0] + dx, base[1] + dy, d.layer);
     }
     function clampSpot(x, y, layer) {
@@ -432,15 +443,27 @@
       }
       ctx.restore();
     }
+    // Rippling light on the sand, where the sun comes through the waves.
+    function drawCaustics(t) {
+      if (day < 0.2) return;
+      for (let r = 0; r < 5; r++) {
+        for (let x = 0; x < W; x += 2) {
+          const v = Math.sin(x * 0.085 + t * 1.2 + r * 1.7) + Math.sin(x * 0.047 - t * 0.8 + r * 2.9);
+          if (v < 1.15) continue;
+          ctx.fillStyle = "rgba(255,252,215," + Math.min(0.32, (v - 1.15) * 0.5) * day * (1 - r * 0.15) + ")";
+          ctx.fillRect(x, sandTop(x) + 3 + r * 7 + ((x >> 3) % 2), 2, 1);
+        }
+      }
+    }
     function drawSurface(t) {
       px(ctx, 0, 0, W, SURF, day > 0.3 ? "rgba(200,240,255,0.35)" : "rgba(120,150,190,0.25)");
       for (let x = 0; x < W; x += 2) { const y = SURF + Math.round(Math.sin(x * 0.08 + t * 1.6) * 1.2); px(ctx, x, y, 2, 1, "rgba(235,250,255," + (0.35 + day * 0.4) + ")"); }
     }
     // Helpers (subagents) swim behind their parent as small fry, catching up
     // when it moves. Only a few are drawn (the page sends at most three); the rest are a "+N" on the parent's name chip.
-    const KID = 0.6;
+    const KID = 0.8;
     // Where helper i swims: a tight little school just behind the parent.
-    function kidSpot(a, i) { return { x: a.x - a.face * (13 + i * 8), y: a.y + [3, -4, 5][i % 3] }; }
+    function kidSpot(a, i) { return { x: a.x - a.face * (18 + i * 10), y: a.y + [3, -5, 6][i % 3] }; }
     function stepKids(a, dt) {
       const want = (a.data.helpers && a.data.helpers.shown) || [], keep = new Set();
       want.forEach((h, i) => {
@@ -473,14 +496,14 @@
       }
     }
     function drawAgent(a, now, t) {
-      const d = a.data, st = d.status, sp = speciesOf(d), Hh = HGT[sp] || 14;
+      const d = a.data, st = d.status, sp = speciesOf(d), Hh = hgt(d);
       let ox = 0, oy = Math.sin(a.t * 1.3) * 1.2, step = Math.floor(a.t * (a.seg ? 6 : st === "working" ? 4 : 2)) % 2;
       if (st === "sleeping") { oy = 0; step = 0; }
       if (sp === "jelly" && st !== "sleeping") oy = Math.sin(a.t * 1.6) * 3;
       if (a.cele) { const p = (now - a.cele) / 2400; if (p >= 1) a.cele = 0; else { oy -= Math.abs(Math.sin(p * Math.PI * 3)) * 10; step = Math.floor(t * 12) % 2; } }
       const glow = st === "idle" && d.answer ? 0.3 + 0.12 * Math.sin(t * 3) : a.cele ? 0.8 : 0;
       if (glow > 0) {
-        const gx = a.x, gy = a.y + oy - Hh / 2, R = 20, g = ctx.createRadialGradient(gx, gy, 0, gx, gy, R);
+        const gx = a.x, gy = a.y + oy - Hh / 2, R = 28, g = ctx.createRadialGradient(gx, gy, 0, gx, gy, R);
         g.addColorStop(0, "rgba(160,255,230," + 0.6 * glow + ")"); g.addColorStop(1, "rgba(160,255,230,0)"); ctx.fillStyle = g; ctx.fillRect(gx - R, gy - R, R * 2, R * 2);
       }
       drawKids(a, t);
@@ -488,8 +511,14 @@
       ctx.save(); ctx.translate(Math.round(a.x + ox), Math.round(a.y + oy));
       if (a.face < 0 && sp !== "jelly" && sp !== "octopus") ctx.scale(-1, 1);
       if (st === "sleeping") ctx.globalAlpha = 0.75;
-      ctx.drawImage(s, -FX, -FY, SW, SH); ctx.restore();
-      if (d.id === hoverId || d.id === opts.selectedId?.()) { ctx.strokeStyle = "#fff"; ctx.lineWidth = 1; ctx.strokeRect(Math.round(a.x - 14) + 0.5, Math.round(a.y + oy - Hh - 4) + 0.5, 28, Hh + 7); }
+      ctx.drawImage(s, -FX * AS, -FY * AS, SW * AS, SH * AS); ctx.restore();
+      if (d.id === hoverId || d.id === opts.selectedId?.()) {
+        // Corner brackets, like the jungle's selection.
+        const L = Math.round(a.x - 20) + 0.5, T = Math.round(a.y + oy - Hh - 4) + 0.5, R = L + 40, B = Math.round(a.y + oy + 6) + 0.5, k = 5;
+        ctx.strokeStyle = "#fff"; ctx.lineWidth = 1; ctx.beginPath();
+        ctx.moveTo(L, T + k); ctx.lineTo(L, T); ctx.lineTo(L + k, T); ctx.moveTo(R - k, T); ctx.lineTo(R, T); ctx.lineTo(R, T + k);
+        ctx.moveTo(L, B - k); ctx.lineTo(L, B); ctx.lineTo(L + k, B); ctx.moveTo(R - k, B); ctx.lineTo(R, B); ctx.lineTo(R, B - k); ctx.stroke();
+      }
       if (!a.seg && !a.cele) marker(ctx, a, t, a.y + oy - Hh - 9);
       if (a.pop) {
         const p = (now - a.pop) / 1300;
@@ -527,6 +556,14 @@
       { const sx = ((t * 14) % (W + 120)) - 60, sy = 170 + Math.sin(t * 0.3) * 30;
         ctx.fillStyle = day > 0.3 ? "rgba(20,60,90,0.45)" : "rgba(140,200,230,0.18)";
         for (const f of school) ctx.fillRect(Math.round(sx + f.dx + Math.sin(t * 2 + f.dy) * 1.5), Math.round(sy + f.dy), 3, 1); }
+      { const sx = W + 60 - ((t * 7) % (W + 160)), sy = 110 + Math.sin(t * 0.21 + 2) * 18;
+        ctx.fillStyle = day > 0.3 ? "rgba(20,60,95,0.28)" : "rgba(140,200,230,0.1)";
+        for (const f of school2) { const x = Math.round(sx + f.dx + Math.sin(t * 1.7 + f.dy) * 1.2), y = Math.round(sy + f.dy); ctx.fillRect(x, y, 4, 2); ctx.fillRect(x + 4, y - 1, 1, 4); } }
+      for (const f of snow) {
+        f.y += f.v * dt; if (f.y > SAND) { f.y = SURF + 4; f.x = Math.random() * W; }
+        ctx.fillStyle = "rgba(230,245,255," + (0.12 + day * 0.2) + ")"; ctx.fillRect(Math.round(f.x + Math.sin(t * 0.5 + f.p) * 3), Math.round(f.y), 1, 1);
+      }
+      drawCaustics(t);
       drawKelp(t);
       drawChest(ctx, place === "bank"); drawSign(ctx, place === "board", needN);
       // Bubbles from the air stone, and the bubbles of celebrations.
@@ -548,12 +585,13 @@
       drawSurface(t);
       // Glass: a faint highlight down both sides of the tank.
       ctx.fillStyle = "rgba(255,255,255,0.06)"; ctx.fillRect(3, 0, 3, H); ctx.fillRect(W - 8, 0, 2, H);
+      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(vignette, 0, 0); ctx.setTransform(RS, 0, 0, RS, 0, 0);
       raf = requestAnimationFrame(frame);
     }
     function toWorld(e) { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H, r }; }
     function hit(p) {
-      let best = null, bd = 16;
-      for (const a of agents.values()) { const d = Math.hypot(a.x - p.x, a.y - (HGT[speciesOf(a.data)] || 14) / 2 - p.y); if (d < bd) { bd = d; best = a; } }
+      let best = null, bd = 22;
+      for (const a of agents.values()) { const d = Math.hypot(a.x - p.x, a.y - hgt(a.data) / 2 - p.y); if (d < bd) { bd = d; best = a; } }
       return best;
     }
     const inBank = p => Math.abs(p.x - CHEST.x) < 16 && p.y > CHEST.y - 26 && p.y < CHEST.y + 2;
@@ -562,7 +600,7 @@
       const p = toWorld(e), a = hit(p); place = a ? null : inBank(p) ? "bank" : inBoard(p) ? "board" : null;
       canvas.style.cursor = a || place ? "pointer" : "default";
       hoverId = a ? a.data.id : null;
-      const Hh = a ? HGT[speciesOf(a.data)] || 14 : 0;
+      const Hh = a ? hgt(a.data) : 0;
       opts.onHover && opts.onHover(a ? a.data : null, a ? { x: a.x / W * p.r.width, y: (a.y - Hh - 4) / H * p.r.height } : null, place);
     }
     function onLeave() { hoverId = null; place = null; opts.onHover && opts.onHover(null, null, null); }
@@ -583,7 +621,7 @@
       animateTo(to, secs, from, linear) { const f = from ?? hour; let tt = to; while (tt < f) tt += 24; anim = { from: f, to: tt, start: performance.now(), dur: secs, linear: !!linear }; },
       getHour() { return hour; },
       running() { return !!raf; },
-      positions() { const o = {}; for (const a of agents.values()) o[a.data.id] = { x: a.x / W, y: a.y / H, top: (a.y - (HGT[speciesOf(a.data)] || 14) - 16) / H }; return o; },
+      positions() { const o = {}; for (const a of agents.values()) o[a.data.id] = { x: a.x / W, y: a.y / H, top: (a.y - hgt(a.data) - 16) / H }; return o; },
       destroy() { alive = false; cancelAnimationFrame(raf); document.removeEventListener("visibilitychange", onVisibility); canvas.removeEventListener("mousemove", onMove); canvas.removeEventListener("mouseleave", onLeave); canvas.removeEventListener("click", onClick); },
     };
   }

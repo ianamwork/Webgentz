@@ -670,6 +670,31 @@
       return l;
     }
     const leaves = Array.from({ length: 7 }, () => dropLeaf({}, true));
+    // Sunbeams through gaps in the canopy, with dust drifting in them.
+    const BEAMS = [[118, 26], [262, 18], [404, 30], [500, 16]];
+    const motes = Array.from({ length: 30 }, (_, i) => ({ b: i % BEAMS.length, u: rand(i + 6000), v: rand(i + 6100), p: rand(i + 6200) * 6.28 }));
+    // Darker corners pull the eye to the tree.
+    const vignette = mk();
+    { const v = vignette.getContext("2d"), g = v.createRadialGradient(vignette.width / 2, vignette.height * 0.42, vignette.height * 0.38, vignette.width / 2, vignette.height * 0.42, vignette.width * 0.7);
+      g.addColorStop(0, "rgba(5,10,5,0)"); g.addColorStop(1, "rgba(5,10,5,0.38)"); v.fillStyle = g; v.fillRect(0, 0, vignette.width, vignette.height); }
+    function drawBeams(t) {
+      const day = 1 - dark;
+      if (day < 0.25) return;
+      ctx.save(); ctx.globalCompositeOperation = "lighter";
+      BEAMS.forEach(([x, w], i) => {
+        const a = (0.06 + 0.025 * Math.sin(t * 0.4 + i * 1.9)) * (day - 0.25) / 0.75;
+        const g = ctx.createLinearGradient(0, 40, 0, GROUND_Y);
+        g.addColorStop(0, "rgba(255,246,200," + a + ")"); g.addColorStop(1, "rgba(255,246,200,0)");
+        ctx.fillStyle = g; ctx.beginPath();
+        ctx.moveTo(x, 40); ctx.lineTo(x + w, 40); ctx.lineTo(x + w + 60, GROUND_Y); ctx.lineTo(x + 34, GROUND_Y); ctx.closePath(); ctx.fill();
+      });
+      for (const m of motes) {
+        const [x, w] = BEAMS[m.b], y = 50 + ((m.v * (GROUND_Y - 60) + t * 3) % (GROUND_Y - 60));
+        const f = (y - 40) / (GROUND_Y - 40), mx = x + w * m.u + f * (40 + 6 * m.u) + Math.sin(t * 0.7 + m.p) * 2;
+        ctx.fillStyle = "rgba(255,250,215," + (0.5 * (1 - f) * (day - 0.25)) + ")"; ctx.fillRect(Math.round(mx), Math.round(y), 1, 1);
+      }
+      ctx.restore();
+    }
     { const f = far.getContext("2d"); f.setTransform(RS, 0, 0, RS, 0, 0); drawFar(f); }
     { const f = front.getContext("2d"); f.setTransform(RS, 0, 0, RS, 0, 0); drawFrontLeaves(f); }
 
@@ -939,6 +964,7 @@
       }
       for (const a of agents.values()) stepKids(a, dt);
       ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(back, 0, 0); ctx.setTransform(RS, 0, 0, RS, 0, 0);
+      if (!reduceMotion.matches) drawBeams(t);
       drawBank(ctx, place === "bank"); drawBoard(ctx, place === "board", needN);
       for (const a of [...agents.values()].sort((p, q) => p.y - q.y)) drawAgent(a, now, t, dt);
       for (let i = PARTS.length - 1; i >= 0; i--) {
@@ -965,6 +991,7 @@
         const x = f.x + Math.sin(t * 0.6 + f.p) * 10, y = f.y + Math.cos(t * 0.8 + f.p) * 6, al = (0.4 + 0.6 * Math.max(0, Math.sin(t * 2 + f.p))) * Math.min(1, (dark - 0.35) / 0.4);
         ctx.fillStyle = "rgba(230,255,140," + al * 0.35 + ")"; ctx.fillRect(x - 1, y - 1, 3, 3); ctx.fillStyle = "rgba(250,255,200," + al + ")"; ctx.fillRect(x, y, 1, 1);
       }
+      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(vignette, 0, 0); ctx.setTransform(RS, 0, 0, RS, 0, 0);
       raf = requestAnimationFrame(frame);
     }
     function toWorld(e) { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H, r }; }

@@ -136,6 +136,8 @@ export function startLabels() {
       if (!chip) {
         chip = document.createElement('span');
         chip.className = 'canvas-name-chip';
+        chip.setAttribute('data-opens-sheet', '');
+        chip.title = 'Open this agent';
         chip.addEventListener('click', () => window.openAgent && window.openAgent(chip.dataset.id));
         container.appendChild(chip);
         chips.set(a.id, chip);
@@ -167,7 +169,11 @@ export function startLabels() {
       if (chip.dataset.dot !== dot) { chip.dataset.dot = dot; chip.style.setProperty('--dot', dot || 'transparent'); }
 
       const pos = positions[a.id];
-      if (pos && canvas.offsetWidth && !chip.hidden) {
+      // No tag until the animal is in view: one still walking in from the
+      // edge would leave its tag hanging outside the world.
+      const inView = pos && pos.x > 0.01 && pos.x < 0.99;
+      chip.classList.toggle('offstage', !inView);
+      if (inView && canvas.offsetWidth && !chip.hidden) {
         const x = canvas.offsetLeft + pos.x * canvas.offsetWidth;
         // Sit just above the creature's status marker. Engines that only
         // give the feet get room for the tallest sprite.
@@ -182,6 +188,11 @@ export function startLabels() {
           if (!hit) break;
           box.b = hit.t - 2; box.t = box.b - h;
         }
+        // Keep the tag inside the world, never over the page around it.
+        const minL = canvas.offsetLeft + 2, maxR = canvas.offsetLeft + canvas.offsetWidth - 2;
+        const shift = box.l < minL ? minL - box.l : box.r > maxR ? maxR - box.r : 0;
+        box.l += shift; box.r += shift;
+        if (box.t < canvas.offsetTop + 2) { box.t = canvas.offsetTop + 2; box.b = box.t + h; }
         placed.push(box);
         chip.style.transform = 'translate(' + box.l + 'px, ' + box.t + 'px)';
       }
