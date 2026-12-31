@@ -227,6 +227,30 @@ class TranscriptTests(unittest.TestCase):
         self.assertEqual((tokens["input"], tokens["output"]), (110, 55))
         self.assertEqual(model, "claude-opus-5-5")  # the main agent's model
 
+    def test_helper_tokens_are_priced_at_the_helpers_own_model(self):
+        # Seen live: Haiku helpers under a Sonnet session were billed at
+        # Sonnet's rate because every token took the main session's price.
+        with open(self.path, "w") as f:
+            f.write(assistant_line("m1", 1_000_000, 0, model="claude-big"))
+        helpers = os.path.join(self.dir.name, "abc", "subagents")
+        os.makedirs(helpers)
+        with open(os.path.join(helpers, "agent-1.jsonl"), "w") as f:
+            f.write(assistant_line("h1", 1_000_000, 0, model="claude-small"))
+        tokens, model, by_model = TranscriptReader().totals_by_model(self.path)
+        self.assertEqual(by_model["claude-big"]["input"], 1_000_000)
+        self.assertEqual(by_model["claude-small"]["input"], 1_000_000)
+        table = {"claude-big": {"input": 10, "output": 0, "cache_read": 0, "cache_write": 0},
+                 "claude-small": {"input": 1, "output": 0, "cache_read": 0, "cache_write": 0}}
+        world = World(pricing=Pricing(table=table))
+        world.apply(normalize_event({"session_id": "s", "event": "start", "transcript_path": self.path}, now=1))
+        agent = world.agents["s"]
+        self.assertAlmostEqual(agent["cost_usd"], 11.0)  # 10 + 1, not 10 + 10
+        self.assertTrue(agent["cost_known"])
+        # Nothing new in the transcript: nothing is billed twice.
+        world.apply(normalize_event({"session_id": "s", "event": "tool_end", "tool": "Bash",
+                                     "transcript_path": self.path}, now=2))
+        self.assertAlmostEqual(agent["cost_usd"], 11.0)
+
     def test_missing_file_counts_nothing(self):
         tokens, model = TranscriptReader().totals(os.path.join(self.dir.name, "nope.jsonl"))
         self.assertEqual(sum(tokens.values()), 0)
@@ -298,6 +322,26 @@ class HookTests(unittest.TestCase):
         e = normalize_event(transform({"session_id": "s", "hook_event_name": "PreToolUse",
                                        "tool_name": "Bash", "agent_type": "general-purpose"}))
         self.assertEqual(e["agent_type"], "claude-code")
+
+
+    def test_codex_hooks_join_the_watchers_codex_animal(self):
+        # Seen live: Codex runs ~/.codex/hooks.json with this same script, and
+        # each Codex run showed up twice, once as a Claude Code animal.
+        from webgentz_hook import transform
+        sid = "01a2bf39-8d05-71e2-aadc-f6bbde3ab017"
+        raw = {"session_id": sid, "hook_event_name": "PreToolUse", "tool_name": "Bash",
+               "tool_input": {"command": "echo hi"}, "model": "gpt-6-luna", "cwd": "/code/x",
+               "transcript_path": f"/Users/me/.codex/sessions/2026/12/28/rollout-2026-12-28T16-35-50-{sid}.jsonl"}
+        e = normalize_event(transform(raw))
+        self.assertEqual(e["agent_type"], "codex")
+        self.assertEqual(e["session_id"], f"codex-{sid}")  # codex_watch.py's id for the same run
+        self.assertNotIn("transcript_path", e)              # not Claude's format
+
+    def test_claude_code_transcripts_are_not_mistaken_for_codex(self):
+        from webgentz_hook import transform
+        e = transform({"session_id": "s", "hook_event_name": "Stop",
+                       "transcript_path": "/Users/me/.claude/projects/x/s.jsonl"})
+        self.assertEqual((e["agent_type"], e["session_id"]), ("claude-code", "s"))
 
 
 class OddEventNameTests(unittest.TestCase):
@@ -413,3 +457,71 @@ class BrandCreatureTests(unittest.TestCase):
             os.utime(path, (T0, T0))
             self.assertEqual(cfg.brand_for("grok"), "grok")
             self.assertEqual(cfg.creature("grok", "grok", 7)["species"], "owl")
+
+
+def cc(event_name, **extra):
+    """A raw Claude Code hook payload after the hook script's transform."""
+    from webgentz_hook import transform
+    return transform({"session_id": "s1", "hook_event_name": event_name, "cwd": "/code/webgentz", **extra})
+
+
+class HelperAgentTests(unittest.TestCase):
+    """Claude Code subagents ("helpers") get their own place, tied to their parent."""
+
+    def setUp(self):
+        self.world = World(layers=LayerConfig("/nonexistent"), pricing=Pricing("/nonexistent"))
+
+    def apply(self, raw):
+        return self.world.apply(normalize_event(raw, now=T0))[0]
+
+    def test_a_hook_inside_a_helper_becomes_the_helpers_event(self):
+        e = normalize_event(cc("PreToolUse", tool_name="Bash", agent_id="a1b2c3", agent_type="Explore",
+                                 transcript_path="/tmp/main.jsonl"))
+        self.assertEqual(e["session_id"], "a1b2c3")
+        self.assertEqual(e["parent_id"], "s1")
+        self.assertNotIn("transcript_path", e)   # tokens are counted with the main session
+
+    def test_subagent_start_and_stop(self):
+        self.assertEqual(normalize_event(cc("SubagentStart", agent_id="a1"))["event"], "start")
+        stop = normalize_event(cc("SubagentStop", agent_id="a1", last_assistant_message="found it"))
+        self.assertEqual((stop["event"], stop["answer"]), ("end", "found it"))
+        # Old senders that do not say which helper finished keep the old meaning.
+        self.assertEqual(normalize_event(cc("SubagentStop"))["event"], "helper_done")
+
+    def test_main_session_events_are_unchanged(self):
+        e = normalize_event(cc("PreToolUse", tool_name="Bash"))
+        self.assertEqual(e["session_id"], "s1")
+        self.assertNotIn("parent_id", e)
+
+    def test_helper_work_does_not_move_the_parent(self):
+        self.apply(cc("UserPromptSubmit", prompt="go"))
+        self.apply(cc("PreToolUse", tool_name="Agent"))
+        self.apply(cc("SubagentStart", agent_id="h1", agent_type="Explore"))
+        child = self.apply(cc("PreToolUse", tool_name="Grep", agent_id="h1", agent_type="Explore"))
+        parent = self.world.agents["s1"]
+        self.assertEqual(parent["location"], "barracks")
+        self.assertEqual(child["location"], "library")
+        self.assertEqual(child["parent_id"], "s1")
+        self.assertEqual(child["helper_type"], "Explore")
+        self.assertTrue(child["name"].startswith("Explore-"))
+
+    def test_helper_finishing_tells_the_parent(self):
+        self.apply(cc("UserPromptSubmit", prompt="go"))
+        self.apply(cc("SubagentStart", agent_id="h1", agent_type="Plan"))
+        child = self.apply(cc("SubagentStop", agent_id="h1", agent_type="Plan", last_assistant_message="plan ready"))
+        self.assertEqual(child["status"], "gone")
+        self.assertEqual(child["answer"], "plan ready")
+        self.assertIn("finished", self.world.agents["s1"]["recent"][-1]["text"])
+
+    def test_helpers_leave_with_their_parent(self):
+        self.apply(cc("UserPromptSubmit", prompt="go"))
+        self.apply(cc("PreToolUse", tool_name="Read", agent_id="h1"))
+        self.apply(cc("SessionEnd"))
+        self.assertEqual(self.world.agents["h1"]["status"], "gone")
+
+    def test_standard_events_can_name_a_parent(self):
+        e = normalize_event(standard("start", session="kid", parent_id="boss"))
+        self.assertEqual(e["parent_id"], "boss")
+        for bad in (["x"], "", "kid", True):
+            with self.assertRaises(EventError):
+                normalize_event(standard("start", session="kid", parent_id=bad))

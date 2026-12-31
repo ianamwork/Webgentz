@@ -8,8 +8,9 @@ import { BP, KIND_LABEL, PALETTE, SVG, THEMES } from './constants.js';
 import { ago, clock, dur, el, esc, fmtTok, fmtUsd, tokTotal } from './format.js';
 import { S } from './state.js';
 import { morph } from './morph.js';
+import { helperSummary } from './helpers.js';
 import { cancelLeave, leave, setShown } from './motion.js';
-import { activeAgents, agentSummary, av, displayName, layerDisplayName, openLabel, providerBadge, shortName, sortedAgents, statusTag } from './agents.js';
+import { activeAgents, agentSummary, av, displayName, helpersOf, layerDisplayName, openLabel, providerBadge, shortName, sortedAgents, statusTag } from './agents.js';
 
 export let rafId = 0;
 
@@ -254,6 +255,17 @@ export function renderAgentSheet() {
         toolEntries.map(function(e) { return kv(esc(e[0]), e[1] + '×'); }).join(''))
     : '';
 
+  // Helpers (subagents) it started that are still around.
+  const helpers = helpersOf(a.id);
+  const helpersRow = helpers.length
+    ? accRow('helpers', 'Helpers', esc(helperSummary(helpers)),
+        helpers.map(function(h) {
+          return '<div class="acc-kv helper-kv" data-key="h-' + esc(h.id) + '">' +
+            '<span>' + esc(h.helper_type || shortName(h.name)) + '</span>' +
+            '<span>' + statusTag(h.status) + ' ' + esc(h.detail || h.activity || '') + '</span>' +
+          '</div>';
+        }).join(''))
+    : '';
   const recentRow = recent.length
     ? accRow('recent', 'Recent', recent.length + ' message' + (recent.length === 1 ? '' : 's'),
         recent.map(function(r) {
@@ -319,7 +331,7 @@ export function renderAgentSheet() {
         '<div class="sheet-stat"><span>Active</span><b>' + (dur(a.started) || '—') + '</b></div>' +
       '</div>' +
       '<div class="acc-section" data-key="sections">' +
-        toolsRow + recentRow + accRow('details', 'Details', '', detailsBody) +
+        helpersRow + toolsRow + recentRow + accRow('details', 'Details', '', detailsBody) +
       '</div>' +
     '</div>' +
     footer);

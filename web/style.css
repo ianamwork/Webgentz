@@ -859,6 +859,9 @@ button {
 .canvas-name-chip[data-status="needs_you"] { background: rgba(255,210,63,0.88); color: #1d1f20; text-shadow: none; }
 .canvas-name-chip[data-status="stuck"]     { background: rgba(248,168,48,0.88); color: #1d1f20; text-shadow: none; }
 .canvas-name-chip[data-status="done"]      { background: rgba(63,191,106,0.72); }
+/* "+N": helpers (subagents) beyond the few drawn behind the agent. */
+.helper-kv > span:last-child { text-align: right; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip-helpers { margin-left: 0.4em; padding: 0 0.3em; border-radius: 2px; background: rgba(255,255,255,0.9); color: #10170f; font-weight: 700; text-shadow: none; }
 
 /* ===== Activity ticker ==================================================== */
 /* Slim strip at bottom of canvas: most recently active agent's current task. */
@@ -1035,6 +1038,8 @@ html.cursor-hidden, html.cursor-hidden * { cursor: none !important; }
 .db-row { display: flex; align-items: baseline; gap: calc(var(--u) * 0.5); min-width: 0; }
 .db-name { flex: 1; min-width: 0; font: 600 calc(var(--u) * 1.4)/1.1 var(--font-heading); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .db-timer { flex: none; color: var(--color-accent-200); font-size: calc(var(--u) * 0.9); }
+.db-helpers { color: var(--color-accent-200); opacity: 0.85; font-size: calc(var(--u) * 0.85); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.db-helpers b { color: var(--needs); font-weight: 700; }
 .db-doing { flex: 1; min-width: 0; color: var(--color-accent-200); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .db-status { flex: none; font: 600 calc(var(--u) * 0.75)/1 var(--font-heading); letter-spacing: 0.08em; text-transform: uppercase;
   padding: 0.3em 0.5em; background: rgba(242,242,243,0.12); align-self: center; }
