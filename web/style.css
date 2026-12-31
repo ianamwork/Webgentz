@@ -369,6 +369,7 @@ button:active { filter: brightness(0.92); }
   z-index: 30;
   transform: translate(-50%, calc(-100% - 8px));
 }
+#hover-card.below { transform: translate(-50%, 0); }
 .hc-header { display: flex; gap: var(--s-2); align-items: center; }
 .hc-title { flex: 1; min-width: 0; }
 .hc-name { font: 600 var(--t-lg)/1.15 var(--font-heading); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -849,6 +850,12 @@ button {
   text-shadow: 0 1px 2px rgba(0,0,0,0.6);
   backdrop-filter: blur(2px);
 }
+.canvas-name-chip::before {
+  content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 4px;
+  vertical-align: 0; border-radius: 1px; background: var(--dot, transparent);
+  box-shadow: 0 0 0 1px rgba(0,0,0,0.45);
+}
+.canvas-name-chip:not([data-dot])::before, .canvas-name-chip[data-dot=""]::before { display: none; }
 .canvas-name-chip[data-status="needs_you"] { background: rgba(255,210,63,0.88); color: #1d1f20; text-shadow: none; }
 .canvas-name-chip[data-status="stuck"]     { background: rgba(248,168,48,0.88); color: #1d1f20; text-shadow: none; }
 .canvas-name-chip[data-status="done"]      { background: rgba(63,191,106,0.72); }
@@ -873,6 +880,40 @@ button {
   pointer-events: none;
   backdrop-filter: blur(2px);
 }
+
+/* ===== Brand legend ("Who's who") ======================================== */
+/* Bottom-right of the world: each AI brand, its animal family and head count. */
+#brand-legend {
+  position: absolute;
+  right: calc(100vw - var(--world-x, 0px) - var(--world-w, 100vw) + 12px);
+  bottom: calc(100vh - var(--world-y, 0px) - var(--world-h, 100vh) + 12px);
+  z-index: 3;
+  display: grid;
+  gap: 3px;
+  padding: 7px 9px 8px;
+  background: rgba(10,16,12,0.78);
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 3px;
+  backdrop-filter: blur(3px);
+  pointer-events: none;
+  color: rgba(255,255,255,0.9);
+  font: 500 var(--t-sm)/1.2 var(--font-body);
+}
+#brand-legend[hidden] { display: none; }
+#brand-legend { transition: opacity 300ms ease; }
+#brand-legend.covering { opacity: 0.22; }
+#brand-legend .bl-title {
+  font: 600 10px/1 var(--font-heading); letter-spacing: 0.14em; text-transform: uppercase;
+  color: rgba(255,255,255,0.55); margin-bottom: 2px;
+}
+#brand-legend .bl-row { display: flex; align-items: center; gap: 6px; min-height: 22px; }
+#brand-legend .bl-faces { display: inline-flex; width: 60px; }
+#brand-legend .bl-faces .av { image-rendering: pixelated; margin-right: -2px; }
+#brand-legend .bl-name { font-weight: 600; }
+#brand-legend .bl-family { color: rgba(255,255,255,0.55); }
+#brand-legend .bl-count { margin-left: auto; padding-left: 8px; font-variant-numeric: tabular-nums; }
+#brand-legend .bl-need { padding: 0 4px; border-radius: 2px; background: #ffd23f; color: #1d1f20; font-weight: 700; font-size: 11px; }
+@media (max-width: 720px) { #brand-legend { display: none; } }
 
 /* ===== Offline / reconnecting banner ===================================== */
 /* Only visible after the first successful connect is lost. */

@@ -3,12 +3,16 @@ import { LAYER_LABEL, PROVIDER_INFO, TANK_LAYER_LABEL, STATUS_ICON, STATUS_LABEL
 import { esc, statusStyle } from './format.js';
 import { S } from './state.js';
 
-// A neutral hairline badge with a small square in the provider's colour, so
-// provider colours never compete with status colours.
-export function providerBadge(agent_type) {
-  const info = PROVIDER_INFO[agent_type];
-  if (!info) return '';
-  return '<span class="provider-badge"><i style="background:' + info.color + '"></i>' + esc(info.label) + '</span>';
+// A neutral hairline badge with a small square in the brand's colour, so
+// brand colours never compete with status colours. Takes the agent (the
+// server names its brand) or, for older callers, just its agent_type.
+export function providerBadge(a) {
+  const agent = typeof a === 'object' && a ? a : { agent_type: a };
+  const info = PROVIDER_INFO[agent.agent_type];
+  const label = agent.brand_label && agent.brand !== 'unknown' ? agent.brand_label : info && info.label;
+  if (!label) return '';
+  const color = agent.creature_color || (info && info.color) || '#888';
+  return '<span class="provider-badge" title="' + esc(label + (agent.family_label ? ' · ' + agent.family_label : '')) + '"><i style="background:' + esc(color) + '"></i>' + esc(label) + '</span>';
 }
 
 // Status tag with an icon and a label.
@@ -55,7 +59,8 @@ export function av(a, size) {
   const engine = worldEngine();
   if (!engine) return '<span class="av" style="width:' + size + 'px;height:' + size + 'px"></span>';
   const custom = a && a.id && S.customs[a.id];
-  const url = engine.avatar(a.agent_type || 'backend', custom && custom.color);
+  const url = engine.avatar({ agent_type: a.agent_type || 'backend', species: a.species,
+    creature_color: a.creature_color, color: custom && custom.color });
   return '<img class="av" src="' + url + '" width="' + size + '" height="' + size + '" alt="">';
 }
 
@@ -87,6 +92,8 @@ export function toEngineAgent(a) {
   const custom = S.customs[a.id];
   return {
     id: a.id, name: a.name, agent_type: a.agent_type,
+    species: a.species, creature_color: a.creature_color,
+    brand: a.brand, brand_label: a.brand_label, family_label: a.family_label,
     layer: a.layer || 'understory',
     status: a.status || 'idle',
     location: a.location || loc,

@@ -26,7 +26,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from memory import ObsidianMemory
-from webgentz_core import EventError, LayerConfig, Pricing, World, normalize_event
+from webgentz_core import BrandConfig, EventError, LayerConfig, Pricing, World, normalize_event
 
 _cloud_port = os.environ.get("PORT")  # set by Fly.io, Railway, Render, etc.
 HOST = os.environ.get("WEBGENTZ_HOST", "0.0.0.0" if _cloud_port else "127.0.0.1")
@@ -37,6 +37,7 @@ WEB_DIR = ROOT / "web"
 DB_PATH = Path(os.environ.get("WEBGENTZ_DB", ROOT / "webgentz.db"))
 CONFIG_PATH = Path(os.environ.get("WEBGENTZ_CONFIG", ROOT / "webgentz.json"))
 PRICING_PATH = Path(os.environ.get("WEBGENTZ_PRICING", ROOT / "pricing.json"))
+BRANDS_PATH = Path(os.environ.get("WEBGENTZ_BRANDS", ROOT / "brands.json"))
 # Raw events older than this are deleted. Daily totals are kept forever.
 KEEP_DAYS = int(os.environ.get("WEBGENTZ_KEEP_DAYS", "30"))
 # Set WEBGENTZ_NOTIFY=0 to turn off desktop notifications.
@@ -580,7 +581,7 @@ class Broadcaster:
 
 
 store = Store(DB_PATH)
-world = World(layers=LayerConfig(CONFIG_PATH), pricing=Pricing(PRICING_PATH))
+world = World(layers=LayerConfig(CONFIG_PATH), pricing=Pricing(PRICING_PATH), brands=BrandConfig(BRANDS_PATH))
 broadcaster = Broadcaster()
 notifier = Notifier(NOTIFY)
 memory = ObsidianMemory(MEMORY_PATH)

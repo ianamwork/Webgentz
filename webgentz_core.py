@@ -178,7 +178,7 @@ def normalize_event(raw, now=None):
     event = {"v": EVENT_VERSION, "session_id": str(session), "event": name,
              "received": now if now is not None else time.time()}
 
-    for key in ("agent_type", "helper_type", "name", "cwd", "model", "transcript_path", "source"):
+    for key in ("agent_type", "helper_type", "name", "cwd", "model", "transcript_path", "source", "brand"):
         if raw.get(key) is not None:
             event[key] = short_text(str(raw[key]), 300)
     if raw.get("layer") is not None:
@@ -398,6 +398,157 @@ class LayerConfig:
         return default if default in LAYERS else "understory"
 
 
+# ---------------------------------------------------------------- brands and creatures
+
+# Animals the jungle can draw (web/jungle-engine.js). Names in brands.json that
+# are not on this list are ignored, so a typo cannot make an agent invisible.
+SPECIES = ("ant", "beetle", "ladybug", "butterfly", "parrot", "toucan", "owl", "hummingbird",
+           "chameleon", "snake", "frog", "monkey")
+COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}")
+
+# Used when brands.json is missing or broken, so the jungle still works.
+DEFAULT_BRANDS = {
+    "fallback_family": "mammals",
+    "families": {"mammals": {"label": "Mammals", "species": ["monkey"]}},
+    "brands": {},
+}
+UNKNOWN_BRAND = "unknown"
+FALLBACK_COLORS = ("#a8703f", "#6a8a9a", "#9a6aa0", "#c89a40", "#5a9e6f", "#b05a4a")
+
+
+def seed_of(text):
+    """A small stable number from a string (Python's hash() changes every run)."""
+    n = 2166136261
+    for ch in str(text).encode("utf-8"):
+        n = ((n ^ ch) * 16777619) & 0xFFFFFFFF
+    return n
+
+
+class BrandConfig:
+    """Reads brands.json, which says which creature each AI brand becomes.
+
+    Each brand (Claude, Grok, OpenAI, Gemini…) belongs to one family of
+    animals (bugs, birds, reptiles…). An agent's brand is found from, in order:
+    the event's `brand` field, its `agent_type`, then the start of its `model`
+    name. The file is re-read whenever it changes.
+    """
+
+    def __init__(self, path=None, data=None):
+        self.path = path
+        self.mtime = None
+        self.data = self._clean(data if data is not None else DEFAULT_BRANDS)
+
+    def _load(self):
+        if not self.path:
+            return
+        try:
+            mtime = os.path.getmtime(self.path)
+        except OSError:
+            if self.mtime is not None:
+                self.data, self.mtime = self._clean(DEFAULT_BRANDS), None
+            return
+        if mtime != self.mtime:
+            try:
+                with open(self.path, encoding="utf-8") as f:
+                    self.data = self._clean(json.load(f))
+            except (OSError, ValueError, AttributeError, TypeError) as exc:
+                print(f"Could not read {self.path}: {exc}")
+                self.data = self._clean(DEFAULT_BRANDS)
+            self.mtime = mtime
+
+    @staticmethod
+    def _clean(raw):
+        """Keep only the parts of the file that make sense, so a mistake in
+        one brand does not break the others."""
+        raw = raw if isinstance(raw, dict) else {}
+        families = {}
+        for key, fam in (raw.get("families") or {}).items():
+            if not isinstance(fam, dict):
+                continue
+            species = [s for s in fam.get("species") or [] if s in SPECIES]
+            if species:
+                families[str(key)] = {"label": str(fam.get("label") or key), "species": species}
+        if not families:
+            families = {k: dict(v) for k, v in DEFAULT_BRANDS["families"].items()}
+        fallback = raw.get("fallback_family")
+        if fallback not in families:
+            fallback = next(iter(families))
+        brands = {}
+        for key, b in (raw.get("brands") or {}).items():
+            if not isinstance(b, dict):
+                continue
+            family = b.get("family") if b.get("family") in families else fallback
+            colors = [c for c in b.get("colors") or [] if isinstance(c, str) and COLOR_RE.fullmatch(c)]
+            by_type = {str(t): s for t, s in (b.get("species_by_type") or {}).items() if s in SPECIES}
+            brands[str(key).lower()] = {
+                "label": str(b.get("label") or key),
+                "family": family,
+                "agent_types": [str(t).lower() for t in b.get("agent_types") or []],
+                "models": [str(m).lower() for m in b.get("models") or [] if str(m)],
+                "species_by_type": by_type,
+                "colors": colors or list(FALLBACK_COLORS),
+            }
+        return {"families": families, "fallback_family": fallback, "brands": brands}
+
+    def brand_for(self, agent_type=None, model=None, brand=None):
+        """The brand key for an agent, or "unknown"."""
+        self._load()
+        brands = self.data["brands"]
+        if brand and str(brand).lower() in brands:
+            return str(brand).lower()
+        kind = (agent_type or "").lower()
+        if kind:
+            for key, b in brands.items():
+                if kind in b["agent_types"]:
+                    return key
+        name = (model or "").lower()
+        if name:
+            # longest matching prefix wins, as with prices
+            best, best_len = None, 0
+            for key, b in brands.items():
+                for prefix in b["models"]:
+                    if name.startswith(prefix) and len(prefix) > best_len:
+                        best, best_len = key, len(prefix)
+            if best:
+                return best
+        if brand:
+            return str(brand).lower()  # a brand we have no settings for
+        return UNKNOWN_BRAND
+
+    def creature(self, brand_key, agent_type, seed, taken=()):
+        """Pick the family, species and colour for one agent.
+
+        `taken` holds (species, colour) pairs already used by other live
+        agents, so two agents of the same brand never look identical while
+        there are colours to spare.
+        """
+        self._load()
+        data = self.data
+        b = data["brands"].get(brand_key)
+        family_key = b["family"] if b else data["fallback_family"]
+        family = data["families"][family_key]
+        if b and (agent_type or "") in b["species_by_type"]:
+            species = b["species_by_type"][agent_type]
+        else:
+            species = family["species"][seed % len(family["species"])]
+        colors = b["colors"] if b else list(FALLBACK_COLORS)
+        start = (seed >> 8) % len(colors)
+        color = colors[start]
+        for i in range(len(colors)):
+            candidate = colors[(start + i) % len(colors)]
+            if (species, candidate) not in taken:
+                color = candidate
+                break
+        if b:
+            label = b["label"]
+        elif brand_key == UNKNOWN_BRAND:
+            label = "Unknown"
+        else:
+            label = brand_key.capitalize()
+        return {"brand": brand_key, "brand_label": label, "family": family_key,
+                "family_label": family["label"], "species": species, "creature_color": color}
+
+
 # ---------------------------------------------------------------- world state
 
 class World:
@@ -407,9 +558,10 @@ class World:
     tokens and dollars this event added, so the server can keep daily totals.
     """
 
-    def __init__(self, layers=None, pricing=None, transcripts=None):
+    def __init__(self, layers=None, pricing=None, transcripts=None, brands=None):
         self.lock = threading.Lock()
         self.agents = {}
+        self.brands = brands or BrandConfig()
         self.layers = layers or LayerConfig()
         self.pricing = pricing or Pricing()
         self.transcripts = transcripts or TranscriptReader()
@@ -445,6 +597,8 @@ class World:
             "task_started": None,
             "finished_at": None,
             "last_prompt": "",
+            "brand_hint": event.get("brand"),  # the brand the agent named itself, if any
+            "brand": None,         # filled in by _dress()
         }
 
     def apply(self, event):
@@ -459,6 +613,8 @@ class World:
             for key in ("cwd", "agent_type", "helper_type", "layer", "name"):
                 if event.get(key):
                     agent[key] = event[key]
+            if event.get("brand"):
+                agent["brand_hint"] = event["brand"]
             if event.get("model"):
                 agent["model"] = event["model"]
             if event.get("open"):
@@ -466,12 +622,24 @@ class World:
 
             line = self._move(agent, event, name)
             change = self._count(agent, event, name)
+            self._dress(agent)
             if name == "done":
                 agent["answer"] = event.get("answer") or self.transcripts.last_answer(event.get("transcript_path"))
 
             agent["recent"].append({"time": now, "kind": name, "text": line})
             del agent["recent"][:-RECENT_EVENTS]
             return self.view(agent, now), change
+
+    def _dress(self, agent):
+        """Give the agent its creature: brand -> family -> species and colour.
+        Only re-picked when the brand changes (for example when the first
+        model name arrives), so an agent keeps its look for its whole life."""
+        key = self.brands.brand_for(agent["agent_type"], agent["model"], agent.get("brand_hint"))
+        if key == agent.get("brand"):
+            return
+        taken = {(a.get("species"), a.get("creature_color")) for a in self.agents.values()
+                 if a is not agent and a.get("status") != "gone"}
+        agent.update(self.brands.creature(key, agent["agent_type"], seed_of(agent["id"]), taken))
 
     def _move(self, agent, event, name):
         """Update where the agent is and what it is doing. Returns a log line."""

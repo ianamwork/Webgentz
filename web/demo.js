@@ -15,21 +15,35 @@ window.WebgentzDemo = (() => {
     { tool: "TodoWrite", location: "townhall", activity: "planning", things: ["plan the week"] },
   ];
 
-  // One crew per layer of the tree: infrastructure, product, and GTM.
+  // How the server dresses each brand (see brands.json): Claude agents are
+  // bugs, Grok birds, OpenAI reptiles, Gemini frogs. The demo has no server,
+  // so the looks are written out here.
+  const BRAND = {
+    claude: { brand_label: "Claude", family: "bugs", family_label: "Bugs", model: "claude-opus-5-5" },
+    grok:   { brand_label: "Grok", family: "birds", family_label: "Birds", model: "grok-4" },
+    openai: { brand_label: "OpenAI", family: "reptiles", family_label: "Reptiles", model: "gpt-5.2" },
+    gemini: { brand_label: "Gemini", family: "frogs", family_label: "Frogs", model: "gemini-3-pro" },
+  };
+
+  // A crew on every layer of the tree, from four different AI brands.
   const CREW = [
-    { project: "infra-terraform", type: "claude-code", layer: "roots", job: "Set up the database backups",
+    { project: "infra-terraform", type: "claude-code", brand: "claude", species: "ant", color: "#d97757", layer: "roots", job: "Set up the database backups",
       open: { app: "Terminal" }, answer: "Nightly backups now run at 2am and keep 14 days. I tested a restore into a scratch database and it worked." },
-    { project: "api-server", type: "codex", layer: "roots", job: "Speed up the slow /events endpoint",
+    { project: "api-server", type: "codex", brand: "openai", species: "chameleon", color: "#10a37f", layer: "roots", job: "Speed up the slow /events endpoint",
       open: { app: "iTerm2" }, answer: "Added an index on (session_id, received). The endpoint went from 840ms to 95ms." },
-    { project: "webgentz-app", type: "claude-code", layer: "understory", job: "Build the jungle view",
+    { project: "webgentz-app", type: "claude-code", brand: "claude", species: "ant", color: "#5aa3d9", layer: "understory", job: "Build the jungle view",
       open: { app: "Cursor" }, answer: "The jungle view is done. Agents climb the trunk between layers and the leaves wilt when someone is stuck." },
-    { project: "onboarding-flow", type: "openai", layer: "understory", job: "Fix the signup form bugs",
+    { project: "onboarding-flow", type: "openai", brand: "openai", species: "snake", color: "#6fbf3a", layer: "understory", job: "Fix the signup form bugs",
       open: { url: "https://example.com/runs/onboarding" }, answer: "Fixed 3 bugs: the email check, the double submit, and the error message that never cleared." },
-    { project: "sales-outreach", type: "gtm", layer: "canopy", job: "Draft follow-ups for 20 leads",
+    { project: "pricing-page", type: "claude-chat", brand: "claude", species: "butterfly", color: "#a77ad9", layer: "understory", job: "Rewrite the pricing page copy",
+      open: { url: "https://claude.ai/" }, answer: "Three versions of the pricing copy are in the chat. The shortest one tested best with the team." },
+    { project: "sales-outreach", type: "grok", brand: "grok", species: "parrot", color: "#e8382a", layer: "canopy", job: "Draft follow-ups for 20 leads",
       open: { url: "https://example.com/drafts" }, answer: "20 drafts are ready in Gmail. 4 leads asked for pricing, so those drafts include the one-pager." },
-    { project: "market-research", type: "research", layer: "canopy", job: "Compare agent observability tools",
+    { project: "trend-watch", type: "grok", brand: "grok", species: "owl", color: "#ffb020", layer: "canopy", job: "Watch what people say about the launch",
+      open: { url: "https://grok.com/" }, answer: "Mentions are up 3x since Tuesday. Most are positive; two threads ask about self-hosting." },
+    { project: "market-research", type: "gemini", brand: "gemini", species: "frog", color: "#4285f4", layer: "canopy", job: "Compare agent observability tools",
       open: { app: "Claude" }, answer: "Compared 6 tools. None show agents across providers in one place, and only two track cost per agent." },
-    { project: "launch-posts", type: "python", layer: "canopy", job: "Write the launch thread",
+    { project: "launch-posts", type: "python", brand: "gemini", species: "frog", color: "#e8302a", layer: "canopy", job: "Write the launch thread",
       open: { url: "https://example.com/launch" }, answer: "The launch thread has 7 posts and is saved as a draft." },
   ];
 
@@ -46,7 +60,11 @@ window.WebgentzDemo = (() => {
       agent_type: member.type,
       layer: member.layer,
       cwd: `~/code/${member.project}`,
-      model: pick(["claude-opus-5-5", "claude-sonnet-5-5"]),
+      model: BRAND[member.brand].model,
+      brand: member.brand,
+      ...BRAND[member.brand],
+      species: member.species,
+      creature_color: member.color,
       status: "idle",
       location: "square",
       activity: "just arrived",
@@ -55,7 +73,7 @@ window.WebgentzDemo = (() => {
       last_seen: now,
       tokens: { input: 0, output: 0, cache_read: 0, cache_write: 0 },
       cost_usd: 0,
-      cost_known: !["openai", "codex"].includes(member.type),
+      cost_known: member.brand === "claude",
       tool_counts: {},
       prompts: 0,
       recent: [],

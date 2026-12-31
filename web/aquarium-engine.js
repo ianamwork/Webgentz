@@ -159,25 +159,38 @@
   };
   const HGT = { striped: 13, octopus: 20, puffer: 15, eel: 8, seahorse: 22, neon: 9, turtle: 14, angel: 22, parrotfish: 15, jelly: 20 };
   const SPD = { striped: 60, octopus: 34, puffer: 40, eel: 42, seahorse: 26, neon: 95, turtle: 32, angel: 46, parrotfish: 52, jelly: 18 };
+  // Brand families under water (the server picks a jungle species per brand,
+  // see brands.json): Claude's bugs are small reef fish, Grok's birds are
+  // showy fish and jellies, OpenAI's reptiles are octopuses and eels,
+  // Gemini's frogs are seahorses, everyone else a sea turtle.
+  const SEA = { ant: "striped", beetle: "puffer", ladybug: "puffer", butterfly: "neon", parrot: "parrotfish", toucan: "angel",
+    owl: "jelly", hummingbird: "angel", chameleon: "octopus", snake: "eel", frog: "seahorse", monkey: "turtle" };
   const kindOf = type => KINDS[type] || KINDS.frontend;
-  const speciesOf = type => SPECIES[kindOf(type).animal] || "striped";
+  // d: an agent (or, from older callers, just its agent_type)
+  const speciesOf = d => {
+    if (typeof d !== "object" || !d) d = { agent_type: d };
+    return (d.species && SEA[d.species]) || SPECIES[kindOf(d.agent_type).animal] || "striped";
+  };
+  const colorOf = d => d.color || d.creature_color || kindOf(d.agent_type).color;
 
   const OUTLINE = "#071a24", SW = 40, SH = 34, FX = 20, FY = 30, sprites = new Map();
-  function sprite(type, step, colorOverride) {
-    const k = kindOf(type), color = colorOverride || k.color, key = `${type}|${step % 2}|${colorOverride || ""}`;
+  function sprite(species, color, step) {
+    const key = `${species}|${step % 2}|${color}`;
     if (sprites.has(key)) return sprites.get(key);
     const make = () => { const c = document.createElement("canvas"); c.width = SW * RS; c.height = SH * RS; c.getContext("2d").setTransform(RS, 0, 0, RS, 0, 0); return c; };
-    const raw = make(), r = raw.getContext("2d"); r.translate(FX, FY); CREATURES[speciesOf(type)](r, color, step % 2);
+    const raw = make(), r = raw.getContext("2d"); r.translate(FX, FY); CREATURES[species](r, color, step % 2);
     const sil = make(), sc = sil.getContext("2d"); sc.setTransform(1, 0, 0, 1, 0, 0); sc.drawImage(raw, 0, 0); sc.globalCompositeOperation = "source-in"; sc.fillStyle = OUTLINE; sc.fillRect(0, 0, SW * RS, SH * RS);
     const out = make(), o = out.getContext("2d"); o.setTransform(1, 0, 0, 1, 0, 0);
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) o.drawImage(sil, dx * RS, dy * RS);
     o.drawImage(raw, 0, 0); sprites.set(key, out); return out;
   }
   const avatarCache = {};
-  function avatar(type, colorOverride) {
-    const key = colorOverride ? type + "|" + colorOverride : type;
+  // avatar(agent) or avatar(agent_type, colour), the same as JungleEngine
+  function avatar(who, colorOverride) {
+    const d = typeof who === "object" && who ? who : { agent_type: who, color: colorOverride };
+    const sp = speciesOf(d), color = colorOf(d), key = sp + "|" + color;
     if (avatarCache[key]) return avatarCache[key];
-    const s = sprite(type, 0, colorOverride), c = document.createElement("canvas"); c.width = 48; c.height = 48;
+    const s = sprite(sp, color, 0), c = document.createElement("canvas"); c.width = 48; c.height = 48;
     const x = c.getContext("2d"); x.imageSmoothingEnabled = false; x.drawImage(s, 8 * RS, 8 * RS, 24 * RS, 24 * RS, 0, 0, 48, 48);
     return (avatarCache[key] = c.toDataURL());
   }
@@ -422,7 +435,7 @@
       for (let x = 0; x < W; x += 2) { const y = SURF + Math.round(Math.sin(x * 0.08 + t * 1.6) * 1.2); px(ctx, x, y, 2, 1, "rgba(235,250,255," + (0.35 + day * 0.4) + ")"); }
     }
     function drawAgent(a, now, t) {
-      const d = a.data, st = d.status, sp = speciesOf(d.agent_type), Hh = HGT[sp] || 14;
+      const d = a.data, st = d.status, sp = speciesOf(d), Hh = HGT[sp] || 14;
       let ox = 0, oy = Math.sin(a.t * 1.3) * 1.2, step = Math.floor(a.t * (a.seg ? 6 : st === "working" ? 4 : 2)) % 2;
       if (st === "sleeping") { oy = 0; step = 0; }
       if (sp === "jelly" && st !== "sleeping") oy = Math.sin(a.t * 1.6) * 3;
@@ -432,7 +445,7 @@
         const gx = a.x, gy = a.y + oy - Hh / 2, R = 20, g = ctx.createRadialGradient(gx, gy, 0, gx, gy, R);
         g.addColorStop(0, "rgba(160,255,230," + 0.6 * glow + ")"); g.addColorStop(1, "rgba(160,255,230,0)"); ctx.fillStyle = g; ctx.fillRect(gx - R, gy - R, R * 2, R * 2);
       }
-      const s = sprite(d.agent_type, step, d.color);
+      const s = sprite(sp, colorOf(d), step);
       ctx.save(); ctx.translate(Math.round(a.x + ox), Math.round(a.y + oy));
       if (a.face < 0 && sp !== "jelly" && sp !== "octopus") ctx.scale(-1, 1);
       if (st === "sleeping") ctx.globalAlpha = 0.75;
@@ -460,7 +473,7 @@
         a.t += dt;
         if (a.data.id === hoverId) continue;
         if (a.seg) {
-          const s = a.seg, sp = speciesOf(a.data.agent_type);
+          const s = a.seg, sp = speciesOf(a.data);
           s.u = Math.min(1, s.u + (SPD[sp] || 50) * dt / s.len);
           const u = s.u < 0.5 ? 2 * s.u * s.u : 1 - Math.pow(-2 * s.u + 2, 2) / 2, v = 1 - u;
           const nx = v * v * s.x0 + 2 * v * u * s.cx + u * u * s.x1, ny = v * v * s.y0 + 2 * v * u * s.cy + u * u * s.y1;
@@ -500,7 +513,7 @@
     function toWorld(e) { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H, r }; }
     function hit(p) {
       let best = null, bd = 16;
-      for (const a of agents.values()) { const d = Math.hypot(a.x - p.x, a.y - (HGT[speciesOf(a.data.agent_type)] || 14) / 2 - p.y); if (d < bd) { bd = d; best = a; } }
+      for (const a of agents.values()) { const d = Math.hypot(a.x - p.x, a.y - (HGT[speciesOf(a.data)] || 14) / 2 - p.y); if (d < bd) { bd = d; best = a; } }
       return best;
     }
     const inBank = p => Math.abs(p.x - CHEST.x) < 16 && p.y > CHEST.y - 26 && p.y < CHEST.y + 2;
@@ -509,7 +522,7 @@
       const p = toWorld(e), a = hit(p); place = a ? null : inBank(p) ? "bank" : inBoard(p) ? "board" : null;
       canvas.style.cursor = a || place ? "pointer" : "default";
       hoverId = a ? a.data.id : null;
-      const Hh = a ? HGT[speciesOf(a.data.agent_type)] || 14 : 0;
+      const Hh = a ? HGT[speciesOf(a.data)] || 14 : 0;
       opts.onHover && opts.onHover(a ? a.data : null, a ? { x: a.x / W * p.r.width, y: (a.y - Hh - 4) / H * p.r.height } : null, place);
     }
     function onLeave() { hoverId = null; place = null; opts.onHover && opts.onHover(null, null, null); }
@@ -530,7 +543,7 @@
       animateTo(to, secs, from, linear) { const f = from ?? hour; let tt = to; while (tt < f) tt += 24; anim = { from: f, to: tt, start: performance.now(), dur: secs, linear: !!linear }; },
       getHour() { return hour; },
       running() { return !!raf; },
-      positions() { const o = {}; for (const a of agents.values()) o[a.data.id] = { x: a.x / W, y: a.y / H }; return o; },
+      positions() { const o = {}; for (const a of agents.values()) o[a.data.id] = { x: a.x / W, y: a.y / H, top: (a.y - (HGT[speciesOf(a.data)] || 14) - 16) / H }; return o; },
       destroy() { alive = false; cancelAnimationFrame(raf); document.removeEventListener("visibilitychange", onVisibility); canvas.removeEventListener("mousemove", onMove); canvas.removeEventListener("mouseleave", onLeave); canvas.removeEventListener("click", onClick); },
     };
   }

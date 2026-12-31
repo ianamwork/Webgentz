@@ -9,18 +9,23 @@ your company:
 - **Understory: product.** Apps, front end and maintenance.
 - **Roots: infrastructure.** The agents building what everything stands on.
 
-Each kind of agent is a different animal. The primary roster:
+Each AI brand is its own family of animals, so you can tell at a glance who
+is doing what:
 
-| `agent_type` | Animal | Layer |
+| Brand | Family | Animals |
 |---|---|---|
-| `infra` | Termite (ant) | Roots |
-| `backend` | Anaconda (snake) | Roots |
-| `frontend` | Tree frog | Understory |
-| `ux` | Hummingbird | Understory |
-| `pm` | Spider monkey | Understory |
-| `marketing` | Toucan | Canopy |
-| `sales` | Macaw (parrot) | Canopy |
-| `research` | Owl | Canopy |
+| Claude (Claude Code, API, claude.ai) | Bugs | ant (Claude Code), beetle (API), butterfly (claude.ai chats), ladybug |
+| Grok | Birds | parrot, toucan, owl, hummingbird |
+| OpenAI (ChatGPT, Codex, API) | Reptiles | chameleon (Codex, ChatGPT), snake (API) |
+| Gemini | Frogs | tree frogs in many colours |
+| Anything else | Mammals | monkey |
+
+Agents of the same brand get different colours (and species, where the family
+has more than one), and the "Who's who" key in the corner of the world lists
+the brands that are around. The brand comes from the agent's `brand` field, its
+`agent_type`, or its model name. All of this lives in `brands.json`: add a brand
+there, or move one to another family, and the jungle picks it up without a
+restart.
 
 Agents climb the trunk when they move between layers, and walk along their
 branch to show what they are doing right now. Click any agent to see its
@@ -112,14 +117,14 @@ Every layer has the same spots from left to right, with names that fit the layer
 
 ## Other kinds of agents
 
-Each kind of agent shows up as a different animal.
+Each brand shows up as its own family of animals (see the top of this page).
 
 **Your own Python scripts.** Copy `webgentz_client.py` next to your script:
 
 ```python
 from webgentz_client import Agent
 
-with Agent("lead-finder", layer="canopy", link="https://mail.google.com/mail/#drafts") as agent:
+with Agent("lead-finder", layer="canopy", brand="claude", link="https://mail.google.com/mail/#drafts") as agent:
     agent.prompt("Find 20 fintech leads")
     with agent.tool("WebSearch", "fintech startups 2026"):
         results = search("fintech startups 2026")
@@ -143,11 +148,13 @@ instead of the real API. Every call is counted, with no code changes:
 
 Each API key becomes its own agent. To name it, add the headers
 `X-Webgentz-Agent: my-bot` and `X-Webgentz-Layer: canopy` (the proxy removes them
-before forwarding). A rejected key shows the agent as "needs you".
+before forwarding). A rejected key, or a provider the proxy cannot reach, shows
+the agent as "needs you". If your network needs a proxy, the API proxy uses the
+usual `HTTPS_PROXY` / `NO_PROXY` settings.
 
 **OpenAI Codex CLI.** Run `python3 codex_watch.py`. It follows Codex's session
-logs in `~/.codex/sessions/`. Codex does not log approval requests, so Codex
-agents never show "needs you".
+logs in `~/.codex/sessions/` (older and newer log formats). Codex does not log
+approval requests, so Codex agents never show "needs you".
 
 **Anything else.** Send JSON to `POST /event`. The format is written down in
 [EVENTS.md](EVENTS.md) and will not change in ways that break old senders.
@@ -241,6 +248,7 @@ browser history. If `WEBGENTZ_TOKEN` is not set, nothing changes.
 | `WEBGENTZ_VIEW_TOKEN`          | not set                 | watch-only secret for a display on another device ([docs/TERRARIUM.md](docs/TERRARIUM.md)) |
 | `WEBGENTZ_CONFIG`              | `webgentz.json`         | which projects live on which layer     |
 | `WEBGENTZ_PRICING`             | `pricing.json`          | dollar prices per model                |
+| `WEBGENTZ_BRANDS`              | `brands.json`           | which creature each AI brand becomes   |
 | `WEBGENTZ_KEEP_DAYS`           | `30`                    | how many days of history to keep       |
 | `WEBGENTZ_NOTIFY`              | `1`                     | set to `0` to turn off notifications   |
 | `WEBGENTZ_DONE_ALERT_SECONDS`  | `60`                    | only say "done" for tasks this long    |

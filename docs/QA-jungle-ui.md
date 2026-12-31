@@ -2,7 +2,7 @@
 
 Run this after any change to `web/` (the main page, not the history page).
 Start the server with `python3 server.py`, open <http://localhost:8765/?demo>,
-and wait about 10 seconds for all 7 demo agents to arrive. Demo agents are
+and wait about 10 seconds for all 9 demo agents to arrive. Demo agents are
 random, so check behaviour, not exact numbers. Keep the browser console open:
 it should stay free of errors the whole time.
 
@@ -12,7 +12,7 @@ Clear test state first (DevTools console):
 ## A. Load
 - [ ] A1. The page loads with no console errors and the tree draws on the canvas.
 - [ ] A1b. The tree keeps its 4:3 shape at any window size (nothing looks stretched). Space around it shows a soft, blurred copy of the scene, and the layer labels sit on their branches.
-- [ ] A2. Agents walk in one by one; after ~10s the HUD says **7 agents**.
+- [ ] A2. Agents walk in one by one; after ~10s the HUD says **9 agents**.
 - [ ] A3. The HUD shows the WEBGENTZ logo, "N agents · M working" (readable in day and night), a gear button with the current time, and a **Quest Board** button.
 - [ ] A4. While any agent needs you, the Quest Board button shows a yellow "N need you" badge on its corner. The button and the counts do not shift when it appears.
 - [ ] A5. The layer labels (Canopy, Understory, Roots) show "N agents" for layers that have agents and nothing for empty layers.
@@ -125,3 +125,11 @@ the clock moves forward once a minute in auto mode.
 - Closing panels play an exit animation of up to 180ms. A closing panel has the
   `is-leaving` class and is still in the page until it ends, so scripted checks
   should treat `is-leaving` as closed, or wait a moment.
+
+## I. Brands (brands.json)
+- [ ] I1. Each brand is its own family: Claude agents are bugs (ant, beetle, butterfly, ladybug), Grok birds, OpenAI reptiles, Gemini frogs, others monkeys.
+- [ ] I2. Two agents of the same brand never look identical (different colour or species).
+- [ ] I3. The "Who's who" key (bottom right of the world) lists each brand with up to three of its animals, its family, a head count and a yellow "!N" when some need you. It fades while a creature walks behind it.
+- [ ] I4. Name labels above animals have a small square in the animal's colour, and sit above the status marker. Agents crowded at the quest board stand apart and their labels alternate heights.
+- [ ] I5. Hover cards, the sheet and the ledger show the brand badge (e.g. GROK) in the animal's colour. Near the top of the world the hover card opens below the animal.
+- [ ] I6. A colour picked in the sheet's palette still wins over the brand colour, for ladybugs and butterflies too.

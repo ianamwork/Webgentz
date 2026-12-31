@@ -50,7 +50,8 @@ Claude Code's own hook names are accepted too and mean the same thing:
 | `v`              | no       | number | format version, always `1` (assumed if missing) |
 | `session_id`     | **yes**  | string | the same for every event from one agent run |
 | `event`          | **yes**  | string | one of the events above |
-| `agent_type`     | no       | string | decides the animal: `claude-code`, `codex`, `openai`, `grok`, `gemini`, `python`, `gtm`, `research` (unknown types become ants) |
+| `agent_type`     | no       | string | the kind of agent, e.g. `claude-code`, `claude-api`, `codex`, `openai`, `grok`, `gemini`, `python`, `gtm`, `research`. Product types like `claude-code` also tell the jungle the brand (see `brands.json`) |
+| `brand`          | no       | string | the AI brand behind the agent, e.g. `claude`, `grok`, `openai`, `gemini`. Decides the animal family. Optional: without it the brand comes from `agent_type`, then from `model` |
 | `name`           | no       | string | the name shown in the jungle (default: project folder + id) |
 | `layer`          | no       | string | `roots`, `understory` or `canopy` (default: from `webgentz.json`) |
 | `cwd`            | no       | string | the agent's project folder, used to pick a layer |
@@ -72,6 +73,12 @@ Claude Code's own hook names are accepted too and mean the same thing:
 be left out. Use `usage` when you see one API call at a time (the proxy and the
 Python helper do this), and `tokens` when the agent keeps its own running
 total (Codex does this).
+
+Each brand is one family of animals, set in `brands.json`: Claude agents are
+bugs, Grok agents birds, OpenAI agents reptiles, Gemini agents frogs, and
+brands with no settings (or no brand at all) are mammals. Agents of the same
+brand differ by species and colour. Add a brand to `brands.json` to give it a
+family; no code change is needed.
 
 Cost is worked out from `pricing.json` unless `cost_usd` is sent. Models that
 are not in the price table show their cost as unknown.

@@ -12,6 +12,7 @@ Then set the app's base URL:
     OpenAI              OPENAI_BASE_URL=http://127.0.0.1:8766/openai/v1
     xAI (Grok)          base_url="http://127.0.0.1:8766/xai/v1"
     Gemini (OpenAI mode) base_url="http://127.0.0.1:8766/gemini/v1beta/openai"
+    Gemini (own API)    http_options={"base_url": "http://127.0.0.1:8766/gemini"}
 
 Each API key shows up as its own agent. To give an app a nicer name or a
 layer, add the headers `X-Webgentz-Agent: sales-bot` and
@@ -26,8 +27,9 @@ import http.client
 import json
 import os
 import sys
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from webgentz_client import Agent, usage_from_response
 
@@ -61,18 +63,34 @@ def upstream_for(provider):
     return os.environ.get(f"WEBGENTZ_UPSTREAM_{provider.upper()}", default).rstrip("/")
 
 
-def agent_for(provider, headers):
-    """One jungle agent per provider and API key (or per X-Webgentz-Agent name)."""
+def connect(upstream):
+    """A connection to the provider, through the HTTPS_PROXY in the environment
+    if there is one (office and school networks often need it)."""
+    conn_class = http.client.HTTPSConnection if upstream.scheme == "https" else http.client.HTTPConnection
+    proxy = urllib.request.getproxies().get(upstream.scheme)
+    if proxy and not urllib.request.proxy_bypass(upstream.hostname or ""):
+        via = urlsplit(proxy if "://" in proxy else "http://" + proxy)
+        conn = conn_class(via.hostname, via.port or 80, timeout=600)
+        conn.set_tunnel(upstream.hostname, upstream.port or (443 if upstream.scheme == "https" else 80))
+        return conn
+    return conn_class(upstream.netloc, timeout=600)
+
+
+def agent_for(provider, headers, query_key=None):
+    """One jungle agent per provider and API key (or per X-Webgentz-Agent name).
+    Gemini also takes its key in the address (?key=...), passed as `query_key`."""
     name = headers.get("X-Webgentz-Agent")
     if not name:
-        key = headers.get("x-api-key") or headers.get("Authorization") or headers.get("x-goog-api-key") or ""
+        key = (headers.get("x-api-key") or headers.get("Authorization") or headers.get("x-goog-api-key")
+               or query_key or "")
         name = f"{provider}-{hashlib.sha256(key.encode()).hexdigest()[:4]}" if key else f"{provider}-app"
     layer = headers.get("X-Webgentz-Layer")
     layer = layer if layer in ("roots", "understory", "canopy") else None
     cache_key = (provider, name)
     agent = _agents.get(cache_key)
     if agent is None:
-        agent = Agent(name, agent_type=PROVIDERS[provider][1], layer=layer, session_id=f"proxy-{provider}-{name}")
+        # cwd="": the proxy's own folder says nothing about the app calling it
+        agent = Agent(name, agent_type=PROVIDERS[provider][1], layer=layer, session_id=f"proxy-{provider}-{name}", cwd="")
         agent.start()
         _agents[cache_key] = agent
     return agent
@@ -114,6 +132,8 @@ class StreamUsage:
                     self.usage[key] = data["usage"][field]
         elif kind == "response.completed" and isinstance(data.get("response"), dict):  # OpenAI Responses API
             self.model, self.usage = usage_from_response(data["response"])
+        elif isinstance(data.get("usageMetadata"), dict):  # Gemini: every chunk carries the totals so far
+            self.model, self.usage = usage_from_response(data)
         elif isinstance(data.get("usage"), dict):  # OpenAI-style chat chunk with usage
             self.model, self.usage = usage_from_response(data)
         if data.get("model") and not self.model:
@@ -152,7 +172,8 @@ class ProxyHandler(BaseHTTPRequestHandler):
         upstream = urlsplit(upstream_for(provider))
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
 
-        agent = agent_for(provider, self.headers)
+        query_key = (parse_qs(urlsplit(rest).query).get("key") or [None])[0]
+        agent = agent_for(provider, self.headers, query_key)
         model_asked = None
         try:
             model_asked = json.loads(body).get("model") if body else None
@@ -169,15 +190,14 @@ class ProxyHandler(BaseHTTPRequestHandler):
         if body:
             headers["Content-Length"] = str(len(body))
 
-        conn_class = http.client.HTTPSConnection if upstream.scheme == "https" else http.client.HTTPConnection
-        conn = conn_class(upstream.netloc, timeout=600)
+        conn = connect(upstream)
         try:
             conn.request(self.command, upstream.path.rstrip("/") + rest, body=body or None, headers=headers)
             response = conn.getresponse()
         except OSError as exc:
             conn.close()
-            if is_model_call:
-                agent.done()
+            if is_model_call:  # show it, rather than a happy "finished"
+                agent.needs_you(f"Could not reach {upstream.netloc}")
             return self._error(502, f"Could not reach {upstream.netloc}: {exc}")
 
         self.send_response(response.status, response.reason)
@@ -216,7 +236,9 @@ class ProxyHandler(BaseHTTPRequestHandler):
                 model, usage = usage_from_response(json.loads(whole))
             except (ValueError, TypeError):
                 model, usage = None, None
-        if response.status in (401, 403):  # a key problem only a person can fix
+        bad_key = response.status in (401, 403) or (  # Gemini answers 400 for a wrong key
+            response.status == 400 and not streaming and b"API_KEY_INVALID" in whole)
+        if bad_key:  # a key problem only a person can fix
             agent.needs_you(f"{provider} rejected the API key ({response.status})")
             return
         agent._send("done", model=model or model_asked, usage=usage)

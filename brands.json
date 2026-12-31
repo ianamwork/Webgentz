@@ -1,0 +1,51 @@
+{
+  "_help": "Which creature each AI brand becomes in the jungle. Edit while the server runs; it is re-read on change. A brand is found from the event's `brand` field, else its `agent_type`, else the start of its `model` name. Unknown brands use `fallback_family`. Within a family, `species_by_type` picks the animal for a product (else one is picked per agent), and each agent gets its own colour from `colors`.",
+  "fallback_family": "mammals",
+  "families": {
+    "bugs":     {"label": "Bugs",     "species": ["ant", "beetle", "ladybug", "butterfly"]},
+    "birds":    {"label": "Birds",    "species": ["parrot", "toucan", "owl", "hummingbird"]},
+    "reptiles": {"label": "Reptiles", "species": ["chameleon", "snake"]},
+    "frogs":    {"label": "Frogs",    "species": ["frog"]},
+    "mammals":  {"label": "Mammals",  "species": ["monkey"]}
+  },
+  "brands": {
+    "claude": {
+      "label": "Claude",
+      "family": "bugs",
+      "agent_types": ["claude-code", "claude-api", "claude-web", "claude-chat", "anthropic"],
+      "models": ["claude", "anthropic/"],
+      "species_by_type": {"claude-code": "ant", "claude-api": "beetle", "claude-web": "butterfly", "claude-chat": "butterfly"},
+      "colors": ["#d97757", "#e8b04a", "#c2453d", "#8fbf4a", "#5aa3d9", "#a77ad9", "#e07aa8", "#3fb6a0"]
+    },
+    "grok": {
+      "label": "Grok",
+      "family": "birds",
+      "agent_types": ["grok", "xai"],
+      "models": ["grok", "xai/"],
+      "species_by_type": {"grok": "parrot", "xai": "toucan"},
+      "colors": ["#e8382a", "#2f6fd6", "#ffb020", "#2fae7a", "#9b59d0", "#ff7a3a", "#20b0c8", "#e8508a"]
+    },
+    "openai": {
+      "label": "OpenAI",
+      "family": "reptiles",
+      "agent_types": ["openai", "codex", "chatgpt", "openai-api"],
+      "models": ["gpt", "o1", "o3", "o4", "codex", "chatgpt", "openai/"],
+      "species_by_type": {"codex": "chameleon", "chatgpt": "chameleon", "openai": "snake"},
+      "colors": ["#10a37f", "#6fbf3a", "#2f9fd0", "#d0a030", "#c25a8a", "#8a7ad9", "#e0703a", "#7a9a4a"]
+    },
+    "gemini": {
+      "label": "Gemini",
+      "family": "frogs",
+      "agent_types": ["gemini", "google"],
+      "models": ["gemini", "gemma", "google/"],
+      "colors": ["#4285f4", "#e8302a", "#fbbc04", "#34a853", "#a142f4", "#ff7a1a", "#24c1e0", "#f06292"]
+    },
+    "meta": {
+      "label": "Meta",
+      "family": "mammals",
+      "agent_types": ["muse", "meta", "llama"],
+      "models": ["llama", "meta-llama", "muse"],
+      "colors": ["#a8703f", "#6a4a2a", "#c89a60", "#8a5a8a", "#5a7a9a", "#9a3a2a"]
+    }
+  }
+}
