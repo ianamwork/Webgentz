@@ -25,6 +25,14 @@ export function postApproval(id, ok, name) {
 }
 
 // Post a note to the quest board. Resolves to the response body; rejects on failure.
+// Allow / Deny a question an agent is waiting on (see `ask` in EVENTS.md).
+// Resolves to { ok } or { error } so the panel can say what happened.
+export function postAnswer(id, askId, allow, always, message) {
+  return postJSON('/api/answer', { id: id, ask_id: askId, allow: allow, always: !!always, message: message || '' })
+    .then(function(r) { return r.json().catch(function() { return {}; }).then(function(body) { return r.ok ? { ok: true } : { error: body.error || 'Could not send the answer' }; }); })
+    .catch(function() { return { error: 'Webgentz is not connected.' }; });
+}
+
 export function postNote(text) {
   return postJSON('/api/note', { text: text, author: 'you' }).then(function(response){
     if (!response.ok) throw new Error('Could not post. Please try again.');

@@ -15,7 +15,9 @@ import json
 import os
 import subprocess
 import sys
+import urllib.parse
 import urllib.request
+import uuid
 
 BASE_URL = os.environ.get("WEBGENTZ_URL", "http://127.0.0.1:8765")
 URL = BASE_URL + "/event"
@@ -82,8 +84,26 @@ def where_am_i(env=os.environ):
     return where
 
 
+def is_codex(payload):
+    """Codex CLI runs the same hooks file format, so this script gets its events
+    too. Its transcripts live under ~/.codex/, which is how we tell them apart."""
+    path = str(payload.get("transcript_path") or "").replace("\\", "/")
+    return "/.codex/" in path
+
+
 def transform(payload):
-    """Turn a Claude Code hook payload into a Webgentz event."""
+    """Turn a Claude Code (or Codex) hook payload into a Webgentz event."""
+    if is_codex(payload):
+        # Report under the same id codex_watch.py uses, so the hooks (fast tool
+        # and prompt updates) and the watcher (token counts) feed one Codex
+        # animal instead of a second, Claude-looking one. The transcript is in
+        # Codex's own format, which only codex_watch.py reads.
+        if payload.get("session_id"):
+            payload["session_id"] = f"codex-{payload['session_id']}"
+        payload.pop("agent_type", None)
+        payload.pop("transcript_path", None)
+        payload["agent_type"] = "codex"
+        return payload
     # Claude Code uses `agent_type` for the kind of helper agent (for example
     # "general-purpose"). In Webgentz that field picks the animal, so keep
     # Claude Code's value under another name.
@@ -124,15 +144,62 @@ def fetch_context():
     return "\n\n---\n\n".join(p["content"].strip() for p in pages)
 
 
-def main():
+def wait_seconds(argv):
+    """`--wait N` (installed by `install_hooks.py --answer-from-jungle`): how long a
+    permission request waits for you to answer it on the page."""
+    try:
+        return max(0.0, float(argv[argv.index("--wait") + 1]))
+    except (ValueError, IndexError):
+        return 0.0
+
+
+def decision_output(answer, payload):
+    """What Claude Code reads from a PermissionRequest hook to allow or deny."""
+    if answer.get("allow"):
+        decision = {"behavior": "allow"}
+        if answer.get("always") and isinstance(payload.get("permission_suggestions"), list):
+            decision["updatedPermissions"] = payload["permission_suggestions"]
+    else:
+        decision = {"behavior": "deny", "message": answer.get("message") or "Denied from Webgentz."}
+    return {"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": decision}}
+
+
+def wait_for_answer(ask_id, wait):
+    """Wait for you to press Allow or Deny on the page. None if you did not, or
+    the server is not running, so Claude Code asks in the terminal as usual."""
+    query = urllib.parse.urlencode({"ask": ask_id, "wait": int(wait)})
+    request = urllib.request.Request(f"{BASE_URL}/api/answer?{query}", headers=auth_headers())
+    with urllib.request.urlopen(request, timeout=wait + 3) as resp:
+        return json.loads(resp.read()).get("answer")
+
+
+def main(argv=sys.argv):
+    payload = {}
+    sent = False
+    wait = wait_seconds(argv)
     try:
         payload = transform(json.loads(sys.stdin.read()))
+        asking = payload.get("hook_event_name") == "PermissionRequest" and wait > 0 \
+            and payload.get("agent_type") == "claude-code"
+        if asking:
+            payload["ask"] = {"id": uuid.uuid4().hex, "wait": wait,
+                              "can_always": bool(payload.get("permission_suggestions"))}
         request = urllib.request.Request(
             URL, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json", **auth_headers()}
         )
         urllib.request.urlopen(request, timeout=1).close()
+        sent = True
     except Exception:
         pass
+
+    if sent and payload.get("ask"):
+        try:
+            answer = wait_for_answer(payload["ask"]["id"], wait)
+            if answer:
+                print(json.dumps(decision_output(answer, payload)))
+        except Exception:
+            pass
+        sys.exit(0)
 
     # Inject You.md + Org.md once per session, on the first prompt.
     if payload.get("hook_event_name") == "UserPromptSubmit":
@@ -142,7 +209,8 @@ def main():
                 ctx = fetch_context()
                 if ctx:
                     _mark_context_injected(session_id)
-                    print(json.dumps({"hookSpecificOutput": ctx}))
+                    print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
+                                                             "additionalContext": ctx}}))
             except Exception:
                 pass
 

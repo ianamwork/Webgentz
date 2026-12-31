@@ -26,8 +26,10 @@ ALIASES = {
     "PreToolUse": "tool_start",
     "PostToolUse": "tool_end",
     "Notification": "needs_you",
+    "PermissionRequest": "needs_you",   # only sent when "answer from the jungle" is installed
     "Stop": "done",
     "SubagentStop": "helper_done",
+    "SubagentStart": "start",
     "SessionEnd": "end",
 }
 
@@ -154,6 +156,22 @@ def location_for_tool(tool):
 
 # ---------------------------------------------------------------- event format
 
+# The longest a sender may say it will wait for an answer (see `ask` in EVENTS.md).
+ASK_MAX_WAIT_SECONDS = 600
+
+
+def clean_ask(ask):
+    """Check an event's `ask`: a question the sender is waiting to have
+    answered from the page, such as Claude Code asking to run a command."""
+    if not isinstance(ask, dict) or not isinstance(ask.get("id"), str) or not ask["id"].strip():
+        raise EventError("'ask' must be an object with an 'id' string, e.g. {\"id\": \"7f3a\", \"wait\": 60}")
+    wait = ask.get("wait", 60)
+    if not isinstance(wait, (int, float)) or isinstance(wait, bool) or wait <= 0:
+        raise EventError("'ask.wait' must be a number of seconds above 0")
+    return {"id": ask["id"].strip()[:64], "wait": float(min(wait, ASK_MAX_WAIT_SECONDS)),
+            "can_always": ask.get("can_always") is True}
+
+
 def normalize_event(raw, now=None):
     """Check an incoming event and return it in the standard shape.
 
@@ -167,6 +185,17 @@ def normalize_event(raw, now=None):
     if not session or not isinstance(session, (str, int)):
         raise EventError("'session_id' is required: a string that is the same for every event from one agent run")
     name = raw.get("event") or raw.get("hook_event_name")
+    parent = raw.get("parent_id")
+    # Claude Code fires hooks inside a helper (subagent) with the main
+    # session's `session_id` plus the helper's own `agent_id`. Give the helper
+    # its own place in the jungle, tied to the session that started it.
+    # Helpers started by helpers share the same main session: Claude Code does
+    # not say which helper started them, so they all hang off the main one.
+    helper = raw.get("agent_id") if raw.get("hook_event_name") and raw.get("session_id") else None
+    if isinstance(helper, (str, int)) and helper and str(helper) != str(raw["session_id"]):
+        parent, session = raw["session_id"], helper
+        if name == "SubagentStop":
+            name = "end"   # the helper itself has finished and leaves
     if isinstance(name, str):  # a list or object here must get a 400, not a crash
         name = ALIASES.get(name, name)
     if name not in EVENT_NAMES:
@@ -181,6 +210,16 @@ def normalize_event(raw, now=None):
     for key in ("agent_type", "helper_type", "name", "cwd", "model", "transcript_path", "source", "brand"):
         if raw.get(key) is not None:
             event[key] = short_text(str(raw[key]), 300)
+    if parent is not None:
+        if not isinstance(parent, (str, int)) or isinstance(parent, bool) or not str(parent):
+            raise EventError("'parent_id' must be the session_id of the agent that started this one")
+        if str(parent) == event["session_id"]:
+            raise EventError("'parent_id' cannot be the agent's own session_id")
+        event["parent_id"] = short_text(str(parent), 300)
+        # A Claude Code helper's tokens are already counted with its main
+        # session (TranscriptReader adds the helper transcripts in), so it
+        # must not read them again.
+        event.pop("transcript_path", None)
     if raw.get("layer") is not None:
         if raw["layer"] not in LAYERS:
             raise EventError(f"'layer' must be one of: {', '.join(LAYERS)}")
@@ -199,6 +238,12 @@ def normalize_event(raw, now=None):
         event["prompt"] = short_text(str(raw["prompt"]), 500)
     if raw.get("message"):
         event["message"] = short_text(str(raw["message"]), 300)
+    elif raw.get("hook_event_name") == "PermissionRequest":
+        tool, args = event.get("tool") or "a tool", event.get("tool_input") or {}
+        what = next((args[k] for k in ("command", "file_path", "url", "query", "pattern", "description") if args.get(k)), "")
+        event["message"] = short_text(f"Wants to use {tool}: {what}" if what else f"Wants to use {tool}", 300)
+    if raw.get("ask") is not None:
+        event["ask"] = clean_ask(raw["ask"])
 
     if raw.get("usage") is not None:
         event["usage"] = clean_tokens(raw["usage"], "usage")
@@ -216,6 +261,34 @@ def normalize_event(raw, now=None):
             raise EventError("'cost_usd' must be a number of 0 or more")
         event["cost_usd"] = float(cost)
     return event
+
+
+class Answers:
+    """Answers you give on the page to questions agents are waiting on.
+
+    The agent's hook asks for its answer with a long wait (GET /api/answer)
+    while the page posts it (POST /api/answer), so the two meet here."""
+
+    KEEP_SECONDS = ASK_MAX_WAIT_SECONDS
+
+    def __init__(self):
+        self.cond = threading.Condition()
+        self.given = {}   # ask id -> (time, answer)
+
+    def give(self, ask_id, answer, now=None):
+        now = now if now is not None else time.time()
+        with self.cond:
+            for old in [k for k, (t, _) in self.given.items() if now - t > self.KEEP_SECONDS]:
+                del self.given[old]
+            self.given[ask_id] = (now, answer)
+            self.cond.notify_all()
+
+    def wait(self, ask_id, timeout):
+        """The answer to `ask_id`, waiting up to `timeout` seconds; None if none came."""
+        with self.cond:
+            self.cond.wait_for(lambda: ask_id in self.given, timeout)
+            got = self.given.pop(ask_id, None)
+            return got[1] if got else None
 
 
 # ---------------------------------------------------------------- tokens from transcripts
@@ -237,11 +310,11 @@ class TranscriptReader:
         self.files = {}  # path -> {"offset": int, "usage": {msg_id: usage}, "model": str}
 
     def _read_file(self, path):
-        state = self.files.setdefault(path, {"offset": 0, "usage": {}, "model": None, "answer": ""})
+        state = self.files.setdefault(path, {"offset": 0, "usage": {}, "models": {}, "model": None, "answer": ""})
         try:
             size = os.path.getsize(path)
             if size < state["offset"]:  # the file was replaced, start over
-                state.update(offset=0, usage={}, model=None, answer="")
+                state.update(offset=0, usage={}, models={}, model=None, answer="")
             if size == state["offset"]:
                 return state
             with open(path, "rb") as f:
@@ -264,7 +337,9 @@ class TranscriptReader:
             if not isinstance(message, dict) or not isinstance(message.get("usage"), dict):
                 continue
             state["model"] = message.get("model") or state["model"]
-            state["usage"][message.get("id") or record.get("uuid")] = message["usage"]
+            key = message.get("id") or record.get("uuid")
+            state["usage"][key] = message["usage"]
+            state["models"][key] = message.get("model") or state["model"]
             content = message.get("content")
             if isinstance(content, list):
                 text = "\n".join(b.get("text", "") for b in content
@@ -282,10 +357,21 @@ class TranscriptReader:
 
     def totals(self, transcript_path):
         """Returns (tokens, model) for a session, helpers included."""
+        tokens, model, _ = self.totals_by_model(transcript_path)
+        return tokens, model
+
+    def totals_by_model(self, transcript_path):
+        """Returns (tokens, model, {model: tokens}) for a session, helpers included.
+
+        Helpers often run on a cheaper model than their main session (a Haiku
+        helper under a Sonnet session), so their tokens must be priced at
+        their own model's rate, not the main session's.
+        """
         tokens = empty_tokens()
+        by_model = {}
         model = None
         if not transcript_path:
-            return tokens, model
+            return tokens, model, by_model
         paths = [transcript_path]
         base = transcript_path[:-6] if transcript_path.endswith(".jsonl") else transcript_path
         paths += sorted(glob.glob(os.path.join(base, "subagents", "*.jsonl")))
@@ -296,12 +382,16 @@ class TranscriptReader:
                 state = self._read_file(path)
                 if i == 0:
                     model = state["model"]
-                for usage in state["usage"].values():
-                    tokens["input"] += usage.get("input_tokens") or 0
-                    tokens["output"] += usage.get("output_tokens") or 0
-                    tokens["cache_read"] += usage.get("cache_read_input_tokens") or 0
-                    tokens["cache_write"] += usage.get("cache_creation_input_tokens") or 0
-        return tokens, model
+                for key, usage in state["usage"].items():
+                    m = state["models"].get(key) or state["model"]
+                    bucket = by_model.setdefault(m, empty_tokens())
+                    for kind, field in (("input", "input_tokens"), ("output", "output_tokens"),
+                                        ("cache_read", "cache_read_input_tokens"),
+                                        ("cache_write", "cache_creation_input_tokens")):
+                        n = usage.get(field) or 0
+                        tokens[kind] += n
+                        bucket[kind] += n
+        return tokens, model, by_model
 
 
 # ---------------------------------------------------------------- pricing
@@ -565,14 +655,17 @@ class World:
         self.layers = layers or LayerConfig()
         self.pricing = pricing or Pricing()
         self.transcripts = transcripts or TranscriptReader()
+        self.model_tokens = {}  # agent id -> {model: tokens already priced}
 
     def _new_agent(self, event):
         sid = event["session_id"]
         cwd = event.get("cwd") or ""
         project = os.path.basename(cwd.rstrip("/")) or event.get("agent_type") or "agent"
+        default_name = f"{event.get('helper_type') or 'helper'}-{sid[:4]}" if event.get("parent_id") else f"{project}-{sid[:4]}"
         return {
             "id": sid,
-            "name": event.get("name") or f"{project}-{sid[:4]}",
+            "parent_id": event.get("parent_id"),   # the agent that started this one, if any
+            "name": event.get("name") or default_name,
             "agent_type": event.get("agent_type") or "claude-code",
             "helper_type": event.get("helper_type"),
             "layer": event.get("layer") or self.layers.layer_for(cwd),
@@ -594,6 +687,7 @@ class World:
             "recent": [],
             "open": None,          # where clicking the agent takes you
             "answer": "",          # its last answer, once a task is done
+            "ask": None,           # a question you can answer from the page, while its sender waits
             "task_started": None,
             "finished_at": None,
             "last_prompt": "",
@@ -610,21 +704,37 @@ class World:
             name = event["event"]
             now = event["received"]
             agent["last_seen"] = now
-            for key in ("cwd", "agent_type", "helper_type", "layer", "name"):
+            for key in ("cwd", "agent_type", "helper_type", "layer", "name", "parent_id"):
                 if event.get(key):
                     agent[key] = event[key]
             if event.get("brand"):
                 agent["brand_hint"] = event["brand"]
+            parent = self.agents.get(agent["parent_id"]) if agent["parent_id"] else None
+            if parent is not None and not event.get("layer"):
+                agent["layer"] = parent["layer"]   # helpers stay with the agent that started them
             if event.get("model"):
                 agent["model"] = event["model"]
             if event.get("open"):
                 agent["open"] = {**(agent["open"] or {}), **event["open"]}
 
+            if name != "needs_you":
+                agent["ask"] = None   # it moved on, so any question was answered somewhere
             line = self._move(agent, event, name)
             change = self._count(agent, event, name)
             self._dress(agent)
             if name == "done":
                 agent["answer"] = event.get("answer") or self.transcripts.last_answer(event.get("transcript_path"))
+            elif name == "end" and event.get("answer"):
+                agent["answer"] = event["answer"]
+            if name == "end":
+                if parent is not None and parent["status"] != "gone":
+                    parent["recent"].append({"time": now, "kind": "helper_done",
+                                             "text": f"Helper {agent['name']} finished"})
+                    del parent["recent"][:-RECENT_EVENTS]
+                # Helpers cannot outlive the session that started them.
+                for other in self.agents.values():
+                    if other["parent_id"] == sid and other["status"] != "gone":
+                        other.update(status="gone", location="gate", activity="left the jungle", detail="", tool_running=False)
 
             agent["recent"].append({"time": now, "kind": name, "text": line})
             del agent["recent"][:-RECENT_EVENTS]
@@ -667,6 +777,15 @@ class World:
             return f"Finished {event.get('tool') or 'tool'}"
         if name == "needs_you":
             message = short_text(event.get("message"), 70) or "Needs your attention"
+            if event.get("ask"):
+                ask = event["ask"]
+                agent["ask"] = {"id": ask["id"], "tool": event.get("tool") or "", "can_always": ask["can_always"],
+                                "text": short_text(event.get("message"), 300) or message,
+                                "until": event["received"] + ask["wait"]}
+            elif self.open_ask(agent, event["received"]):
+                # Claude Code's own "needs your permission" note for the same
+                # request comes a few seconds later; keep the answerable one.
+                return message
             agent.update(status="needs_you", location="townhall", activity="waiting for you", detail=message, tool_running=False)
             return message
         if name == "done":
@@ -683,11 +802,13 @@ class World:
     def _count(self, agent, event, name):
         """Update tokens and cost. Returns what this event added."""
         before = dict(agent["tokens"])
+        priced = None  # (cost, known) when the transcript priced each model itself
         # Claude Code: the transcript holds the true running totals.
         if event.get("transcript_path") and name in ("start", "prompt", "tool_end", "done", "helper_done", "end"):
-            tokens, model = self.transcripts.totals(event["transcript_path"])
+            tokens, model, by_model = self.transcripts.totals_by_model(event["transcript_path"])
             if any(tokens.values()):
                 agent["tokens"] = tokens
+                priced = self._price_by_model(agent["id"], by_model)
             if model:
                 agent["model"] = model
         if event.get("tokens"):  # running totals reported by the agent
@@ -699,6 +820,10 @@ class World:
         added = {k: max(0, agent["tokens"][k] - before.get(k, 0)) for k in TOKEN_KINDS}
         if "cost_usd" in event:
             cost = event["cost_usd"]
+        elif priced is not None and not event.get("tokens") and not event.get("usage"):
+            cost, known = priced
+            if not known:
+                agent["cost_known"] = False
         elif any(added.values()):
             cost = self.pricing.cost(agent["model"], added)
             if cost is None:
@@ -710,11 +835,33 @@ class World:
         return {"tokens": added, "cost_usd": cost, "tool": event.get("tool") if name == "tool_start" else None,
                 "prompt": name == "prompt"}
 
+    def _price_by_model(self, agent_id, by_model):
+        """Cost of the tokens added since last time, each model at its own price.
+
+        Returns (cost, known); known is False if some model has no price.
+        """
+        seen = self.model_tokens.setdefault(agent_id, {})
+        cost, known = 0.0, True
+        for model, tokens in by_model.items():
+            prev = seen.get(model) or empty_tokens()
+            added = {k: max(0, tokens[k] - prev.get(k, 0)) for k in TOKEN_KINDS}
+            seen[model] = dict(tokens)
+            if not any(added.values()):
+                continue
+            c = self.pricing.cost(model, added)
+            if c is None:
+                known = False
+            else:
+                cost += c
+        return cost, known
+
     def view(self, agent, now=None):
         """The agent as the page should show it, with time-based states worked out."""
         now = now if now is not None else time.time()
         view = dict(agent)
         view["recent"] = list(agent["recent"])
+        ask = self.open_ask(agent, now)
+        view["ask"] = dict(ask) if ask else None
         quiet = now - agent["last_seen"]
         if agent["status"] == "working" and quiet > STUCK_AFTER_SECONDS:
             view["status"] = "stuck"
@@ -722,6 +869,31 @@ class World:
         elif agent["status"] == "idle" and quiet > SLEEP_AFTER_SECONDS:
             view.update(status="sleeping", location="houses", activity="asleep")
         return view
+
+    @staticmethod
+    def open_ask(agent, now):
+        """The agent's question that can still be answered from the page, or None."""
+        ask = agent.get("ask")
+        return ask if ask and ask["until"] > now and agent["status"] == "needs_you" else None
+
+    def answered(self, agent_id, ask_id, allow, now=None):
+        """You answered the agent's question from the page. Returns the agent,
+        or None when that question is no longer waiting for an answer."""
+        now = now if now is not None else time.time()
+        with self.lock:
+            agent = self.agents.get(agent_id)
+            ask = agent and self.open_ask(agent, now)
+            if not ask or ask["id"] != ask_id:
+                return None
+            agent["ask"] = None
+            if allow:
+                agent.update(status="working", activity="back to work", detail=short_text(ask["text"], 70))
+            else:
+                agent.update(status="working", activity="told no", detail="You said no: " + short_text(ask["text"], 60))
+            agent["recent"].append({"time": now, "kind": "you", "text": ("Allowed: " if allow else "Denied: ") + ask["text"]})
+            del agent["recent"][:-RECENT_EVENTS]
+            agent["last_seen"] = now
+            return self.view(agent, now)
 
     def approval_text(self, agent_id, approved, fallback_name=None):
         """The note recorded when you press Approve or Deny for an agent, e.g.

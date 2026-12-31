@@ -7,7 +7,7 @@ import { fetchDaily, fetchNotes, openStream } from './api.js';
 import { render, renderBank, renderLedger, renderQuestLog, renderSettingsPop, scheduleRender } from './render.js';
 import { renderLegend } from './legend.js';
 import { applyRealTime, applyTheme, syncAgents, world } from './engine.js';
-import { closeLedger, closeModals, closeSheet, toggleFocusMode } from './actions.js';
+import { closeLedger, closeModals, closeSheet, nextNeedsYou, toggleFocusMode } from './actions.js';
 import { activeAgents } from './agents.js';
 import { playDone, playNeedsYou } from './sounds.js';
 import { display, displayStreamState, renderBoard, startDisplay } from './display.js';
@@ -182,6 +182,10 @@ document.addEventListener('keydown', function(e) {
       }
     }
   }
+  const typing = document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);
+  if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (e.key === 'n' || e.key === 'N') { nextNeedsYou(); return; }
+  }
   if (e.key !== 'Escape') return;
   if (S.focusMode) { toggleFocusMode(); return; }
   if (S.selectedId) { closeSheet(); return; }
@@ -204,6 +208,15 @@ document.addEventListener('click', function(e) {
   if (path.some(function(n){ return n.hasAttribute && n.hasAttribute('data-opens-sheet'); })) return;
   closeSheet();
 });
+
+// ===== Countdowns ========================================================
+// A question with a deadline shows its countdown, so tick once a second
+// while one is open.
+setInterval(function() {
+  for (const a of S.agents.values()) {
+    if (a.ask) { scheduleRender(); return; }
+  }
+}, 1000);
 
 // ===== Init ===============================================================
 function init() {

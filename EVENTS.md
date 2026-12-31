@@ -41,7 +41,39 @@ in the middle, and `end` when it shuts down.
 
 Claude Code's own hook names are accepted too and mean the same thing:
 `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`,
-`Notification`, `Stop`, `SubagentStop`, `SessionEnd`.
+`Notification`, `Stop`, `SubagentStart`, `SubagentStop`, `SessionEnd`, and
+`PermissionRequest` (a `needs_you` whose message is the tool and its command).
+
+### Helpers (subagents)
+
+An agent can start helper agents. A helper sends its own events with its own
+`session_id`, plus `parent_id` set to the `session_id` of the agent that
+started it. The jungle draws it as a small creature following that agent
+instead of giving it a spot of its own, and lists it in that agent's details.
+When the parent sends `end`, its helpers leave with it.
+
+Claude Code needs nothing extra: hooks that fire inside a subagent carry the
+main session's `session_id` and the subagent's `agent_id`, and the server
+turns those into the helper's own events with `parent_id` set (`SubagentStart`
+is the helper's `start`; `SubagentStop` with an `agent_id` is its `end`).
+Claude Code does not say which subagent started a nested subagent, so nested
+helpers all belong to the main session. A helper's tokens are counted with its
+main session (from the transcript), not on the helper.
+
+### Questions you can answer from the page (`ask`)
+
+A `needs_you` event may carry `ask`: `{"id": "7f3a…", "wait": 60, "can_always": true}`.
+It means the sender is holding the question open for `wait` seconds (at most
+600) and will take an answer from the page. The agent's panel then shows
+Allow / Deny (and "Always allow" when `can_always` is true). To get the answer,
+the sender calls `GET /api/answer?ask=<id>&wait=<seconds>`, which waits and
+returns `{"answer": {"allow": true, "always": false, "message": ""}}`, or
+`{"answer": null}` if nobody answered in time. The page posts the answer to
+`POST /api/answer` with `{"id": "<session_id>", "ask_id": "<id>", "allow": true}`.
+
+`webgentz_hook.py --wait 60` does this for Claude Code permission requests
+(`python3 install_hooks.py --answer-from-jungle` sets it up). Any later event
+from the agent (it moved on) closes the question.
 
 ## Fields
 
@@ -54,6 +86,7 @@ Claude Code's own hook names are accepted too and mean the same thing:
 | `brand`          | no       | string | the AI brand behind the agent, e.g. `claude`, `grok`, `openai`, `gemini`. Decides the animal family. Optional: without it the brand comes from `agent_type`, then from `model` |
 | `name`           | no       | string | the name shown in the jungle (default: project folder + id) |
 | `layer`          | no       | string | `roots`, `understory` or `canopy` (default: from `webgentz.json`) |
+| `parent_id`      | no       | string | the `session_id` of the agent that started this one; it is then shown as that agent's helper |
 | `cwd`            | no       | string | the agent's project folder, used to pick a layer |
 | `model`          | no       | string | the model in use, used to work out cost |
 | `tool`           | no       | string | the tool name, on `tool_start` / `tool_end` |
@@ -61,6 +94,7 @@ Claude Code's own hook names are accepted too and mean the same thing:
 | `tool_input`     | no       | object | the tool's arguments (shortened before saving) |
 | `prompt`         | no       | string | the task text, on `prompt` |
 | `message`        | no       | string | what the agent needs, on `needs_you` |
+| `ask`            | no       | object | on `needs_you`: a question the sender waits to have answered from the page, `{"id": "...", "wait": 60, "can_always": false}` (see above) |
 | `usage`          | no       | object | tokens used **by this one call**, added to the running total |
 | `tokens`         | no       | object | the agent's **running totals so far**, replacing the old totals |
 | `cost_usd`       | no       | number | dollars spent by this call, if you know it better than the price table |

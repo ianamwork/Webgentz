@@ -90,20 +90,30 @@ window.WebgentzDemo = (() => {
     if (agent.status === "idle" && agent.prompts && Math.random() < 0.65) {
       return { ...agent, tokens: { ...agent.tokens }, tool_counts: { ...agent.tool_counts }, recent: [...agent.recent] };
     }
+    // Waiting on you stays waiting until you answer (or a while passes).
+    if (agent.status === "needs_you" && Math.random() < 0.85) {
+      return { ...agent, tokens: { ...agent.tokens }, tool_counts: { ...agent.tool_counts }, recent: [...agent.recent] };
+    }
+    agent.ask = null;
     const roll = Math.random();
     let text;
     if (agent.prompts === 0 || roll < 0.08) {
       agent.prompts++;
-      Object.assign(agent, { status: "working", location: "townhall", activity: "taking orders", detail: agent.job, answer: "" });
+      Object.assign(agent, { status: "working", location: "townhall", activity: "taking orders", detail: agent.job, answer: "", last_prompt: agent.job });
       text = `New orders: ${agent.job}`;
     } else if (roll < 0.14) {
-      Object.assign(agent, { status: "needs_you", location: "townhall", activity: "waiting for you", detail: "Claude needs your permission to use Bash" });
+      // Claude Code agents ask a question you can answer from the page
+      // (install_hooks.py --answer-from-jungle); others just need you.
+      const cmd = pick(["rm -rf build && npm run build", "git push origin main", "curl -X POST https://api.stripe.com/v1/refunds"]);
+      Object.assign(agent, { status: "needs_you", location: "townhall", activity: "waiting for you",
+        detail: agent.agent_type === "claude-code" ? `Wants to use Bash: ${cmd}` : "Needs your go-ahead to send the drafts",
+        ask: agent.agent_type === "claude-code" ? { id: rid(), text: `Wants to use Bash: ${cmd}`, tool: "Bash", can_always: true, until: now + 60 } : null });
       text = agent.detail;
     } else if (roll < 0.17) {
       Object.assign(agent, { status: "stuck", activity: "a long tool run, may be stuck", detail: "Bash: npm run build" });
       text = "Quiet for 5 minutes during a long command";
     } else if (roll < 0.3) {
-      Object.assign(agent, { status: "idle", location: "campfire", activity: "resting", detail: "Finished the job", answer: agent.demoAnswer });
+      Object.assign(agent, { status: "idle", location: "campfire", activity: "resting", detail: "Finished the job", answer: agent.demoAnswer, finished_at: now });
       text = "Finished and resting at the campfire";
     } else {
       const t = pick(TOOLS);
@@ -124,8 +134,25 @@ window.WebgentzDemo = (() => {
     return { ...agent, tokens: { ...agent.tokens }, tool_counts: { ...agent.tool_counts }, recent: [...agent.recent] };
   }
 
+  let crew = [], sendTo = null;
+
+  // Allow / Deny in demo mode: there is no Claude Code waiting, so the fake
+  // agent just gets back to work.
+  function answer(id, allow) {
+    const agent = crew.find(a => a.id === id);
+    if (!agent || !sendTo) return false;
+    const now = Date.now() / 1000;
+    const text = (allow ? "Allowed: " : "Denied: ") + (agent.ask ? agent.ask.text : agent.detail);
+    Object.assign(agent, { ask: null, status: "working", activity: allow ? "back to work" : "told no", last_seen: now,
+      detail: allow ? agent.detail.replace(/^Wants to use /, "") : "You said no" });
+    agent.recent.push({ time: now, kind: "you", text });
+    sendTo({ type: "agent", agent: { ...agent, recent: [...agent.recent] } });
+    return true;
+  }
+
   function start(send) {
-    const crew = CREW.map(makeAgent);
+    sendTo = send;
+    crew = CREW.map(makeAgent);
     send({ type: "state", agents: [] });
     crew.forEach((agent, i) => {
       setTimeout(() => {
@@ -139,5 +166,5 @@ window.WebgentzDemo = (() => {
     });
   }
 
-  return { start };
+  return { start, answer, get running() { return !!sendTo; } };
 })();

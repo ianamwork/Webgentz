@@ -2,8 +2,10 @@
 // onclick="..." attributes, so the bottom of this file puts them on window.
 import { el } from './format.js';
 import { S, closeHudPopups, upsert } from './state.js';
-import { agentAction, postApproval, postNote, postOpen } from './api.js';
+import { agentAction, postAnswer, postApproval, postNote, postOpen } from './api.js';
 import { render, renderAgentSheet, renderBank, renderHUD, renderLayerLabels, renderSettingsPop, renderTheme } from './render.js';
+import { liveAgents } from './agents.js';
+import { nextWaiting } from './inbox.js';
 import { applyTheme, syncAgents, world } from './engine.js';
 import { defaultLayerLabel } from './agents.js';
 import { setShown } from './motion.js';
@@ -42,6 +44,74 @@ export function resolveAgent(id, ok) {
   }
 }
 
+// Allow or Deny a question the agent is waiting on. The answer goes back to
+// Claude Code through its hook (install_hooks.py --answer-from-jungle).
+export function answerAgent(id, allow, always) {
+  const a = S.agents.get(id);
+  if (!a || !a.ask) return;
+  const box = document.getElementById('deny-why');
+  const message = !allow && box ? box.value.trim() : '';
+  delete S.answerError[id];
+  const demo = window.WebgentzDemo && window.WebgentzDemo.running;
+  const sent = demo ? Promise.resolve(window.WebgentzDemo.answer(id, allow) ? { ok: true } : { error: 'Demo agent not found' })
+    : postAnswer(id, a.ask.id, allow, always, message);
+  sent.then(function(res) {
+    if (res.ok) {
+      const now = S.agents.get(id);
+      if (now) upsert(Object.assign({}, now, { ask: null, status: 'working', detail: allow ? now.detail : 'You said no' }));
+      syncAgents();
+      // On to the next thing waiting on you, if there is one.
+      const next = nextWaiting(liveAgents().filter(function(x) { return x.id !== id; }), null);
+      if (next && S.selectedId === id) S.selectedId = next.id;
+    } else {
+      S.answerError[id] = res.error;
+    }
+    render();
+  });
+}
+
+// For a question that can't be answered from here: you dealt with it
+// yourself. Records it on the board and calms the animal down until the
+// agent's next update.
+export function markHandled(id) {
+  const a = S.agents.get(id);
+  if (!a) return;
+  postNote('Handled ' + (a.name || id) + (a.detail ? ': ' + a.detail : '')).catch(function() {});
+  upsert(Object.assign({}, a, { status: 'idle', detail: 'You handled it' }));
+  syncAgents();
+  const next = nextWaiting(liveAgents().filter(function(x) { return x.id !== id; }), null);
+  if (next && S.selectedId === id) S.selectedId = next.id;
+  render();
+}
+
+// Open the next agent that is waiting on you (N key, or the bell in the HUD).
+export function nextNeedsYou() {
+  const next = nextWaiting(liveAgents(), S.selectedId);
+  if (!next) return;
+  S.questsOpen = false; S.bankOpen = false;
+  setShown(el('modal-back'), false);
+  S.selectedId = next.id;
+  syncAgents();
+  render();
+}
+
+export function openAgent(id) {
+  S.questsOpen = false; S.bankOpen = false;
+  setShown(el('modal-back'), false);
+  S.selectedId = id;
+  syncAgents();
+  render();
+}
+
+export function copyAnswer(id) {
+  const a = S.agents.get(id);
+  if (!a || !a.answer || !navigator.clipboard) return;
+  navigator.clipboard.writeText(a.answer).then(function() {
+    const b = document.getElementById('copy-answer');
+    if (b) { b.dataset.done = '1'; setTimeout(function() { delete b.dataset.done; }, 1500); }
+  }).catch(function() {});
+}
+
 export function postBoardNote(event) {
   event.preventDefault();
   const input = el('quest-note-input');
@@ -72,7 +142,9 @@ export function openQuests()  { closeHudPopups(); S.questsOpen = true; S.bankOpe
 
 export function openBank()    { closeHudPopups(); S.settingsOpen = false; S.bankOpen = true; S.questsOpen = false; setShown(el('modal-back'), true); render(); }
 
-export function closeModals() { S.questsOpen = false; S.bankOpen = false; setShown(el('modal-back'), false); render(); }
+export function closeModals() {
+  S.questsOpen = false; S.bankOpen = false; setShown(el('modal-back'), false); render();
+}
 
 export function toggleSettings(){
   S.settingsOpen = !S.settingsOpen;
@@ -163,6 +235,7 @@ export function customizeAgent(id, color) {
 // render.js builds HTML that calls these from onclick="..." attributes, which
 // only see globals, so this module puts them on window itself.
 Object.assign(window, {
+  answerAgent, copyAnswer, markHandled, nextNeedsYou, openAgent,
   cancelRenameLayer, closeAgentTerminal, closeLedger, closeModals, closeSheet,
   customizeAgent, dismissAgent, jumpTo, openAgentApp, openBank, openLedger,
   openQuests, postBoardNote, resolveAgent, saveLayerName, selectAgent,

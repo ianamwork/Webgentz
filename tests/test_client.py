@@ -78,6 +78,12 @@ class AgentTests(unittest.TestCase):
             self.assertEqual((e["name"], e["agent_type"], e["layer"], e["brand"]), ("sales-bot", "gtm", "canopy", "claude"))
         self.assertEqual(received[4]["usage"], {"input": 9, "output": 3, "cache_read": 0, "cache_write": 0})
 
+    def test_a_helper_names_its_parent(self):
+        boss = Agent("boss", session_id="boss-1")
+        self.assertEqual(Agent("kid", parent=boss).parent_id, "boss-1")
+        self.assertEqual(Agent("kid", parent="boss-1").parent_id, "boss-1")
+        self.assertIsNone(boss.parent_id)
+
     def test_no_server_does_not_raise(self):
         agent = Agent("lonely", url="http://127.0.0.1:9")  # nothing listens here
         agent.start()

@@ -8,8 +8,10 @@ import { BP, KIND_LABEL, PALETTE, SVG, THEMES } from './constants.js';
 import { ago, clock, dur, el, esc, fmtTok, fmtUsd, tokTotal } from './format.js';
 import { S } from './state.js';
 import { morph } from './morph.js';
+import { helperSummary } from './helpers.js';
 import { cancelLeave, leave, setShown } from './motion.js';
-import { activeAgents, agentSummary, av, displayName, layerDisplayName, openLabel, providerBadge, shortName, sortedAgents, statusTag } from './agents.js';
+import { activeAgents, agentSummary, av, displayName, helpersOf, layerDisplayName, liveAgents, openLabel, providerBadge, shortName, sortedAgents, statusTag } from './agents.js';
+import { waitingOnYou } from './inbox.js';
 
 export let rafId = 0;
 
@@ -78,10 +80,13 @@ export function renderHUD() {
   const all = activeAgents();
   const working = all.filter(a => a.status === 'working' || a.status === 'needs_you' || a.status === 'stuck').length;
   const needsYou = all.filter(a => a.status === 'needs_you').length;
+  const waiting = waitingOnYou(liveAgents()).length;
 
   morph(hud,
     '<div class="hud-logo">WEBGENTZ</div>' +
     '<div class="hud-right">' +
+      (waiting ? '<button class="hud-waiting" data-key="waiting" onclick="nextNeedsYou()" title="Open the next agent waiting on you (N)">' +
+        SVG.bell + '<b>' + waiting + '</b><span>waiting on you</span></button>' : '') +
       '<div class="hud-counts" aria-label="' + all.length + ' agents, ' + working + ' working">' +
         '<span class="hud-n">' + all.length + '</span><span class="hud-unit">agents</span>' +
         '<i class="hud-sep"></i>' +
@@ -211,6 +216,47 @@ function kv(label, value, title) {
   return '<div class="acc-kv"><span>' + label + '</span><span' + (title ? ' title="' + esc(title) + '"' : '') + '>' + value + '</span></div>';
 }
 
+// How you can resolve what an agent is waiting on. With a question its
+// hook is holding open (a.ask), Allow / Deny go straight back to Claude Code.
+// Without one, the honest options are to answer where the agent runs, or to
+// note that you dealt with it.
+function resolveBlock(a, full) {
+  const id = esc(a.id);
+  if (a.ask) {
+    const left = Math.max(0, Math.round(a.ask.until - Date.now() / 1000));
+    const err = S.answerError[a.id];
+    return '<div class="ask-cmd" data-key="cmd">' + esc(a.ask.text) + '</div>' +
+      (full ? '<input id="deny-why" class="ask-why" data-key="why" maxlength="300" placeholder="Denying? Say why, or what to do instead (optional)">' : '') +
+      '<div class="btn-row" data-key="ask-btns">' +
+        '<button class="btn-primary" onclick="answerAgent(\'' + id + '\',true)">Allow</button>' +
+        (a.ask.can_always ? '<button class="btn-secondary" title="Allow, and don’t ask again for this in this project" onclick="answerAgent(\'' + id + '\',true,true)">Always allow</button>' : '') +
+        '<button class="btn-secondary btn-deny" onclick="answerAgent(\'' + id + '\',false)">Deny</button>' +
+      '</div>' +
+      (err ? '<div class="ask-err" data-key="err" role="alert">' + esc(err) + '</div>' : '') +
+      '<div class="ask-hint" data-key="hint">' + (left > 0
+        ? 'Claude Code is waiting for you here. In ' + left + 's it asks in the terminal instead.'
+        : 'Now asking in the terminal.') + '</div>';
+  }
+  const app = a.open && (a.open.app || (a.open.url ? 'its page' : ''));
+  const hint = a.agent_type === 'claude-code'
+    ? '<div class="ask-hint" data-key="hint">Want Allow / Deny right here? Run <code>python3 install_hooks.py --answer-from-jungle</code> once.</div>'
+    : '';
+  return '<div class="btn-row" data-key="res-btns">' +
+      (app ? '<button class="btn-primary" onclick="openAgentApp(\'' + id + '\')">Answer in ' + esc(app) + ' ' + SVG.arrow + '</button>' : '') +
+      '<button class="btn-secondary" onclick="markHandled(\'' + id + '\')">I handled it</button>' +
+    '</div>' + (full ? hint : '');
+}
+
+// "Waiting on you: 2 of 3 · Next" above the panel, so you can clear the queue.
+function queueNav(a) {
+  const queue = waitingOnYou(liveAgents());
+  if (!queue.length || (queue.length === 1 && queue[0].id === a.id)) return '';
+  const i = queue.findIndex(function(x) { return x.id === a.id; });
+  const where = i >= 0 ? (i + 1) + ' of ' + queue.length : queue.length + (queue.length === 1 ? ' other' : ' others');
+  return '<button class="queue-nav" data-key="queue" onclick="nextNeedsYou()" title="Next agent waiting on you (N)">' +
+    SVG.bell + '<span>Waiting on you · ' + where + '</span><b>Next ' + SVG.arrow + '</b></button>';
+}
+
 export function renderAgentSheet() {
   const sheet = el('agent-sheet');
   const stage = el('stage');
@@ -230,21 +276,33 @@ export function renderAgentSheet() {
   const busy = a.status === 'working' || a.status === 'needs_you' || a.status === 'stuck';
 
   const needsBox = a.status === 'needs_you'
-    ? '<div class="sheet-needs-box" data-key="needs">' +
-        '<div class="lbl">Needs your attention</div>' +
-        '<div class="sheet-needs-text">' + esc(openLabel(a)) + '</div>' +
-        '<div class="btn-row">' +
-          '<button class="btn-primary" onclick="resolveAgent(\'' + id + '\',true)">Approve</button>' +
-          '<button class="btn-secondary" onclick="resolveAgent(\'' + id + '\',false)">Deny</button>' +
-          '<button class="btn-ghost btn-icon" onclick="jumpTo(\'' + id + '\')" title="Find on tree" aria-label="Find on tree">' + SVG.find + '</button>' +
-        '</div>' +
+    ? '<div class="sheet-needs-box' + (a.ask ? ' can-answer' : '') + '" data-key="needs">' +
+        '<div class="lbl">' + (a.ask ? 'Asking permission' : 'Needs your attention') + '</div>' +
+        (a.ask ? '' : '<div class="sheet-needs-text">' + esc(openLabel(a)) + '</div>') +
+        resolveBlock(a, true) +
       '</div>'
+    : a.status === 'stuck'
+    ? '<div class="sheet-needs-box is-stuck" data-key="needs">' +
+        '<div class="lbl">Gone quiet</div>' +
+        '<div class="sheet-needs-text">No word for ' + (dur(a.last_seen) || 'a while') + '. It may be stuck on a long command or waiting on something.</div>' +
+        resolveBlock(a, false) +
+      '</div>'
+    : '';
+
+  // What it was asked to do, and what it is doing about it right now.
+  const task = a.last_prompt
+    ? '<div class="sheet-task" data-key="task"><div class="lbl">Asked to</div><div class="sheet-task-text">' + esc(a.last_prompt) + '</div></div>'
+    : '';
+  const nowLine = a.status !== 'needs_you' && (a.detail || a.activity)
+    ? '<div class="sheet-now" data-key="detail"><span class="now-dot ' + esc(a.status || '') + '"></span><div><b>' + esc(cap(a.activity || '')) + '</b>' +
+        (a.detail ? '<span>' + esc(a.detail) + '</span>' : '') + '</div></div>'
     : '';
 
   // While the agent is busy again, its answer is from the previous task.
   const answerBox = a.answer
     ? '<div class="sheet-answer" data-key="answer">' +
-        '<div class="lbl">' + (busy ? 'Last answer' : 'Answer') + '</div>' +
+        '<div class="lbl">' + (busy ? 'Last answer' : 'Answer') +
+          '<button class="copy-btn" id="copy-answer" onclick="copyAnswer(\'' + id + '\')" title="Copy the answer">' + SVG.copy + '<span>Copy</span></button></div>' +
         '<div class="sheet-answer-text">' + esc(a.answer) + '</div>' +
       '</div>'
     : '';
@@ -254,14 +312,24 @@ export function renderAgentSheet() {
         toolEntries.map(function(e) { return kv(esc(e[0]), e[1] + '×'); }).join(''))
     : '';
 
-  const recentRow = recent.length
-    ? accRow('recent', 'Recent', recent.length + ' message' + (recent.length === 1 ? '' : 's'),
-        recent.map(function(r) {
-          return '<div class="acc-item">' +
-            '<div class="acc-item-meta"><span>' + esc(r.kind || '') + '</span><span>' + ago(r.time || r.t) + '</span></div>' +
-            '<div>' + esc(r.text || '') + '</div>' +
+  // Helpers (subagents) it started that are still around.
+  const helpers = helpersOf(a.id);
+  const helpersRow = helpers.length
+    ? accRow('helpers', 'Helpers', esc(helperSummary(helpers)),
+        helpers.map(function(h) {
+          return '<div class="acc-kv helper-kv" data-key="h-' + esc(h.id) + '" onclick="openAgent(\'' + esc(h.id) + '\')" title="Open this helper">' +
+            '<span>' + esc(h.helper_type || shortName(h.name)) + '</span>' +
+            '<span>' + statusTag(h.status) + ' ' + esc(h.detail || h.activity || '') + '</span>' +
           '</div>';
         }).join(''))
+    : '';
+  const recentRow = recent.length
+    ? accRow('recent', 'What it did', recent.length + ' step' + (recent.length === 1 ? '' : 's'),
+        '<ol class="timeline">' + recent.map(function(r) {
+          return '<li class="tl-' + esc(r.kind || 'step') + '">' +
+            '<span class="tl-text">' + esc(r.text || '') + '</span><time>' + ago(r.time || r.t) + '</time>' +
+          '</li>';
+        }).join('') + '</ol>')
     : '';
 
   const tk = a.tokens || {};
@@ -300,7 +368,7 @@ export function renderAgentSheet() {
         av(a, 48) +
         '<div class="sheet-id-text">' +
           '<div class="sheet-name">' + displayName(a.name) + '</div>' +
-          '<div class="sheet-sub">' + kindLayer(a) + providerBadge(a) + '</div>' +
+          '<div class="sheet-sub">' + (a.parent_id && S.agents.get(a.parent_id) ? 'Helper of ' + esc(shortName(S.agents.get(a.parent_id).name)) + ' · ' : '') + kindLayer(a) + providerBadge(a) + '</div>' +
           statusTag(a.status) +
         '</div>' +
       '</button>' +
@@ -308,10 +376,11 @@ export function renderAgentSheet() {
       '<button class="sheet-close-btn" onclick="closeSheet()" title="Close" aria-label="Close">' + SVG.x + '</button>' +
     '</div>' +
     (customPanelOpen ? '<div class="color-picker-row" data-key="colors">' + resetSwatch + swatches + '</div>' : '') +
+    queueNav(a) +
     '<div class="sheet-body" data-key="body-' + id + '">' +
-      // The needs-you box already shows the request, so don't repeat it.
-      (a.detail && a.status !== 'needs_you' ? '<div class="sheet-now" data-key="detail">' + esc(a.detail) + '</div>' : '') +
       needsBox +
+      nowLine +
+      task +
       answerBox +
       '<div class="sheet-stat-grid" data-key="stats">' +
         '<div class="sheet-stat"><span>Tokens</span><b>' + fmtTok(toks) + '</b></div>' +
@@ -319,7 +388,7 @@ export function renderAgentSheet() {
         '<div class="sheet-stat"><span>Active</span><b>' + (dur(a.started) || '—') + '</b></div>' +
       '</div>' +
       '<div class="acc-section" data-key="sections">' +
-        toolsRow + recentRow + accRow('details', 'Details', '', detailsBody) +
+        helpersRow + toolsRow + recentRow + accRow('details', 'Details', '', detailsBody) +
       '</div>' +
     '</div>' +
     footer);
@@ -468,10 +537,8 @@ export function renderQuestLog() {
       '<div class="board-update-hdr">' + av(a, 24) + '<b>' + displayName(a.name) + '</b>' + providerBadge(a) + statusTag(a.status) + '</div>' +
       '<div class="board-update-text">' + esc(detail) + '</div>' +
       (a.status === 'needs_you'
-        ? '<div class="btn-row" data-key="actions">' +
-            '<button class="btn-primary" onclick="resolveAgent(\'' + id + '\',true)">Approve</button>' +
-            '<button class="btn-secondary" onclick="resolveAgent(\'' + id + '\',false)">Deny</button>' +
-            '<button class="btn-ghost" data-opens-sheet onclick="closeModals();jumpTo(\'' + id + '\')">' + SVG.find + ' Find on tree</button>' +
+        ? '<div class="board-resolve" data-key="actions">' + resolveBlock(a, false) +
+            '<button class="btn-ghost" data-opens-sheet onclick="openAgent(\'' + id + '\')">' + SVG.find + ' Open</button>' +
           '</div>'
         : (a.since ? '<div class="board-update-meta" data-key="meta">Since ' + ago(a.since) + '</div>' : '')) +
     '</article>';
@@ -500,6 +567,8 @@ export function renderQuestLog() {
       '</section>' +
     '</div>');
 }
+
+function cap(text) { return text ? text.charAt(0).toUpperCase() + text.slice(1) : ''; }
 
 // "YYYY-MM-DD" for a local calendar day, the same format the server uses.
 function localDay(d) {

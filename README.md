@@ -61,6 +61,26 @@ To disconnect later: `python3 install_hooks.py --uninstall`.
 If the server is not running, the hook quietly does nothing, so Claude Code is
 never slowed down.
 
+### Click an agent, and answer it from the jungle
+
+Click any animal (or its name tag) to open its panel: what it was asked to do,
+what it is doing now, the steps it took, its answer (with Copy), its helpers,
+and what it cost. When agents need you, a yellow **waiting on you** button
+appears at the top; click it or press **N** to step through them one by one.
+
+To answer Claude Code's permission questions (Allow / Always allow / Deny,
+with an optional reason) right from the panel:
+
+```bash
+python3 install_hooks.py --answer-from-jungle            # waits up to 60s for you
+python3 install_hooks.py --answer-from-jungle --wait 30  # or pick the wait
+```
+
+While Claude Code waits for your answer on the page, its terminal question
+may hold off for those seconds. If you don't answer in time, or the jungle
+isn't running, Claude Code asks in the terminal as it always has. Run
+`python3 install_hooks.py` without the flag to turn it off again.
+
 ## Keep it running (Mac)
 
 Make Webgentz start by itself whenever you log in, and restart if it crashes:
@@ -114,6 +134,21 @@ Every layer has the same spots from left to right, with names that fit the layer
 | running commands                | Bash                                  | Song post / Pond / Engine room       |
 | using an outside tool           | any MCP tool (Gmail, Notion, ...)      | Trading branch / Visitors' vine / River gate |
 | asleep (quiet for 10 minutes)   |                                       | Roost / Hammock / Burrow             |
+
+### Helpers (subagents)
+
+When Claude Code starts subagents, each one follows the agent that started it
+as a small copy of its animal (or a small fry in the fish tank). Up to three
+are drawn, the ones that need you first; any more show as **+N** on the
+agent's name tag. The agent's details list every helper and what it is doing,
+and on the display page its card says "3 helpers · 1 needs you". Helpers'
+tokens are counted with the main session. Claude Code does not say which
+subagent started a nested subagent, so those all follow the main session.
+
+This works with hooks you already installed. Run `python3 install_hooks.py`
+again to also get the `SubagentStart` hook, so a helper appears the moment it
+starts instead of at its first tool call. Your own scripts can do the same
+with `Agent("name", parent=other_agent)` (or `parent_id` in an event).
 
 ## Other kinds of agents
 

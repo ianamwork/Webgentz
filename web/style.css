@@ -839,17 +839,23 @@ button {
 .canvas-name-chip {
   position: absolute;
   left: 0; top: 0;
-  font: 500 10px/1 var(--font-body);
-  letter-spacing: 0.03em;
-  color: rgba(255,255,255,0.88);
-  background: rgba(10,16,12,0.72);
-  padding: 2px 5px;
-  border-radius: 2px;
+  font: 600 11px/1 var(--font-body);
+  letter-spacing: 0.02em;
+  color: rgba(255,255,255,0.94);
+  background: rgba(10,16,12,0.66);
+  padding: 3px 7px 3px 6px;
+  border-radius: 999px;
   white-space: nowrap;
-  pointer-events: none;
+  pointer-events: auto;
+  cursor: pointer;
   text-shadow: 0 1px 2px rgba(0,0,0,0.6);
-  backdrop-filter: blur(2px);
+  box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+  backdrop-filter: blur(3px);
+  transition: opacity var(--dur-2) var(--ease-out), background-color var(--dur-1);
 }
+.canvas-name-chip:hover { background: rgba(10,16,12,0.88); }
+.canvas-name-chip.offstage { opacity: 0; pointer-events: none; }
+.canvas-name-chip.selected { box-shadow: 0 0 0 2px #fff, 0 1px 3px rgba(0,0,0,0.3); }
 .canvas-name-chip::before {
   content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 4px;
   vertical-align: 0; border-radius: 1px; background: var(--dot, transparent);
@@ -859,6 +865,9 @@ button {
 .canvas-name-chip[data-status="needs_you"] { background: rgba(255,210,63,0.88); color: #1d1f20; text-shadow: none; }
 .canvas-name-chip[data-status="stuck"]     { background: rgba(248,168,48,0.88); color: #1d1f20; text-shadow: none; }
 .canvas-name-chip[data-status="done"]      { background: rgba(63,191,106,0.72); }
+/* "+N": helpers (subagents) beyond the few drawn behind the agent. */
+.helper-kv > span:last-child { text-align: right; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip-helpers { margin-left: 0.4em; padding: 0 0.3em; border-radius: 2px; background: rgba(255,255,255,0.9); color: #10170f; font-weight: 700; text-shadow: none; }
 
 /* ===== Activity ticker ==================================================== */
 /* Slim strip at bottom of canvas: most recently active agent's current task. */
@@ -1035,6 +1044,8 @@ html.cursor-hidden, html.cursor-hidden * { cursor: none !important; }
 .db-row { display: flex; align-items: baseline; gap: calc(var(--u) * 0.5); min-width: 0; }
 .db-name { flex: 1; min-width: 0; font: 600 calc(var(--u) * 1.4)/1.1 var(--font-heading); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .db-timer { flex: none; color: var(--color-accent-200); font-size: calc(var(--u) * 0.9); }
+.db-helpers { color: var(--color-accent-200); opacity: 0.85; font-size: calc(var(--u) * 0.85); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.db-helpers b { color: var(--needs); font-weight: 700; }
 .db-doing { flex: 1; min-width: 0; color: var(--color-accent-200); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .db-status { flex: none; font: 600 calc(var(--u) * 0.75)/1 var(--font-heading); letter-spacing: 0.08em; text-transform: uppercase;
   padding: 0.3em 0.5em; background: rgba(242,242,243,0.12); align-self: center; }
@@ -1058,3 +1069,87 @@ html.cursor-hidden, html.cursor-hidden * { cursor: none !important; }
 
 /* Quiet hours (?dim=23-7): a dark veil over the whole stage. */
 #display-dim { position: absolute; inset: -8px; z-index: 50; background: rgba(0,0,0,0.72); pointer-events: none; }
+
+/* ===== Resolving what agents wait on (agent sheet, quest board) ========== */
+.sheet-needs-box .lbl { color: var(--p-fg); }
+.sheet-needs-box.can-answer { border-color: var(--needs); box-shadow: inset 3px 0 0 var(--needs); }
+.sheet-needs-box.is-stuck { border-color: rgba(248,168,48,0.7); background: rgba(248,168,48,0.1); }
+.ask-cmd {
+  font: 500 13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: rgba(0,0,0,0.78); color: #f4f1e8; padding: var(--s-2) var(--s-3);
+  border-left: 3px solid var(--needs); word-break: break-word; white-space: pre-wrap;
+}
+.ask-why {
+  width: 100%; font: inherit; font-size: var(--t-sm); padding: 7px var(--s-2);
+  background: var(--p-soft); color: var(--p-fg); border: 1px solid var(--p-line);
+}
+.ask-why:focus { outline: 2px solid var(--focus); outline-offset: -1px; }
+.ask-hint { font-size: var(--t-sm); color: var(--p-mute); line-height: 1.4; }
+.ask-hint code { font-size: 11px; background: var(--p-soft); padding: 1px 4px; }
+.ask-err { font-size: var(--t-sm); color: #d9534f; }
+.btn-row .btn-deny:hover { border-color: #d9534f; color: #d9534f; }
+.btn-row button svg { vertical-align: -2px; margin-left: 2px; }
+.board-resolve { display: flex; flex-direction: column; gap: var(--s-2); }
+.board-resolve > .btn-ghost { align-self: flex-start; }
+
+.queue-nav {
+  display: flex; align-items: center; gap: var(--s-2); width: 100%;
+  padding: var(--s-2) var(--s-4); border: 0; border-bottom: 1px solid var(--p-line);
+  background: rgba(255,210,63,0.14); color: var(--p-fg); font-size: var(--t-sm); text-align: left;
+}
+.queue-nav span { flex: 1; }
+.queue-nav b { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
+.queue-nav:hover { background: rgba(255,210,63,0.24); }
+
+.sheet-now { display: flex; gap: var(--s-2); align-items: flex-start; }
+.sheet-now > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sheet-now b { font-weight: 600; }
+.sheet-now span { color: var(--p-mute); word-break: break-word; }
+.now-dot { width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--p-mute); flex: none; }
+.now-dot.working { background: var(--done); box-shadow: 0 0 0 0 rgba(63,191,106,0.6); animation: wg-pulse 1.6s infinite; }
+.now-dot.stuck { background: var(--stuck); }
+@keyframes wg-pulse { 70% { box-shadow: 0 0 0 7px rgba(63,191,106,0); } 100% { box-shadow: 0 0 0 0 rgba(63,191,106,0); } }
+.sheet-task { display: flex; flex-direction: column; gap: var(--s-1); }
+.sheet-task-text { font-size: var(--t-md); line-height: 1.45; padding-left: var(--s-3); border-left: 2px solid var(--p-line); }
+.sheet-answer .lbl { display: flex; justify-content: space-between; align-items: center; }
+.copy-btn {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px;
+  border: 1px solid var(--p-line); background: none; color: var(--p-mute);
+  font: 500 var(--t-xs)/1.4 var(--font-body); text-transform: none; letter-spacing: 0;
+}
+.copy-btn:hover { color: var(--p-fg); border-color: var(--p-mute); }
+.copy-btn[data-done] span { font-size: 0; }
+.copy-btn[data-done] span::after { content: 'Copied'; font-size: var(--t-xs); }
+.helper-kv { cursor: pointer; }
+.helper-kv:hover { background: var(--p-soft); }
+
+.timeline { list-style: none; margin: 0; padding: 0 0 var(--s-2) 0; }
+.timeline li {
+  position: relative; display: flex; gap: var(--s-2); justify-content: space-between;
+  padding: 5px 0 5px 16px; font-size: var(--t-sm); line-height: 1.4;
+}
+.timeline li::before { content: ''; position: absolute; left: 3px; top: 0; bottom: 0; width: 1px; background: var(--p-line); }
+.timeline li::after { content: ''; position: absolute; left: 0; top: 10px; width: 7px; height: 7px; border-radius: 50%; background: var(--p-mute); }
+.timeline li.tl-you::after { background: var(--color-accent-500); }
+.timeline li.tl-helper_done::after { background: var(--done); }
+.timeline .tl-text { min-width: 0; word-break: break-word; }
+.timeline time { color: var(--p-mute); white-space: nowrap; flex: none; }
+
+/* HUD: things waiting on you */
+.hud-waiting {
+  display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 var(--s-3);
+  border: 1px solid var(--needs); background: rgba(255,210,63,0.92); color: #1d1f20;
+  font: 600 var(--t-md)/1 var(--font-heading); letter-spacing: 0.02em; text-transform: uppercase;
+  animation: wg-attention 2.4s ease-in-out infinite;
+}
+.hud-waiting b { font-size: var(--t-xl); }
+.hud-waiting:hover { background: var(--needs); }
+@keyframes wg-attention { 0%, 100% { box-shadow: 0 0 0 0 rgba(255,210,63,0.5); } 50% { box-shadow: 0 0 0 6px rgba(255,210,63,0); } }
+
+
+/* A soft shade behind the top bar, so its text reads over bright water or sky. */
+#stage::before {
+  content: ''; position: absolute; left: 0; right: 0; top: 0; height: 96px; z-index: 4; pointer-events: none;
+  background: linear-gradient(to bottom, rgba(6,12,20,0.55), rgba(6,12,20,0));
+}
+#stage.focus-mode::before { display: none; }

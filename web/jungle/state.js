@@ -26,13 +26,14 @@ export const S = {
   animating: false,
   measure: 'cost',
   bankHistory: [],
-  sectOpen: {},
+  sectOpen: { helpers: true, recent: true },
   customs: {},
   customPanel: null,
   showNames: localStorage.getItem('webgentz.showNames') !== 'false',
   focusMode: false,
   soundOn: localStorage.getItem('webgentz.soundOn') === 'true',
   // 'jungle' or 'aquarium'. A ?theme= in the address wins for that page (main.js).
+  answerError: {},   // agent id -> why an Allow / Deny did not go through
   theme: localStorage.getItem('webgentz.theme') === 'aquarium' ? 'aquarium' : 'jungle',
 };
 
