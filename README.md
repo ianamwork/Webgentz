@@ -61,6 +61,29 @@ To disconnect later: `python3 install_hooks.py --uninstall`.
 If the server is not running, the hook quietly does nothing, so Claude Code is
 never slowed down.
 
+### Click an agent, and answer it from the jungle
+
+Click any animal (or its name tag) to open its panel: what it was asked to do,
+what it is doing now, the steps it took, its answer (with Copy), its helpers,
+and what it cost. When agents need you, a yellow **waiting on you** button
+appears at the top; click it or press **N** to step through them one by one.
+Press **B** for your brief: what is waiting on you, what finished since you
+last looked, and what today cost. It also opens by itself once a day when
+there is news.
+
+To answer Claude Code's permission questions (Allow / Always allow / Deny,
+with an optional reason) right from the panel:
+
+```bash
+python3 install_hooks.py --answer-from-jungle            # waits up to 60s for you
+python3 install_hooks.py --answer-from-jungle --wait 30  # or pick the wait
+```
+
+While Claude Code waits for your answer on the page, its terminal question
+may hold off for those seconds. If you don't answer in time, or the jungle
+isn't running, Claude Code asks in the terminal as it always has. Run
+`python3 install_hooks.py` without the flag to turn it off again.
+
 ## Keep it running (Mac)
 
 Make Webgentz start by itself whenever you log in, and restart if it crashes:
